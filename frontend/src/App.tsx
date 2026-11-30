@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { ConfigProvider, App as AntdApp } from 'antd';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -26,7 +26,9 @@ export const App: React.FC = () => {
           <AntdApp>
             <AuthExpiryFeedback />
             <GlobalProgressBar />
-            <RouterProvider router={router} />
+            <Suspense fallback={<div className="p-6 text-center" role="status">Đang tải trang...</div>}>
+              <RouterProvider router={router} />
+            </Suspense>
           </AntdApp>
         </ConfigProvider>
       </QueryClientProvider>

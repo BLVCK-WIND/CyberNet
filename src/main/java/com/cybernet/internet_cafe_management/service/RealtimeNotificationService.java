@@ -8,6 +8,8 @@ import com.cybernet.internet_cafe_management.entity.Order;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.util.Optional;
@@ -33,8 +35,7 @@ public class RealtimeNotificationService {
         if (computer == null || messagingTemplate == null) return;
         try {
             ComputerRealtimeEvent event = ComputerRealtimeEvent.fromComputer(computer);
-            log.info("[WebSocket] Broadcast computer status: {} -> {}", computer.getCode(), computer.getStatus());
-            messagingTemplate.convertAndSend("/topic/computers", event);
+            sendAfterCommit("/topic/computers", event);
         } catch (Exception ex) {
             log.error("[WebSocket] Failed to broadcast computer status for: {}", computer.getCode(), ex);
         }
@@ -47,8 +48,7 @@ public class RealtimeNotificationService {
         if (order == null || messagingTemplate == null) return;
         try {
             OrderRealtimeEvent event = OrderRealtimeEvent.fromOrder(order, eventType, message);
-            log.info("[WebSocket] Broadcast order event: Order #{} [{}]", order.getId(), eventType);
-            messagingTemplate.convertAndSend("/topic/orders", event);
+            sendAfterCommit("/topic/orders", event);
         } catch (Exception ex) {
             log.error("[WebSocket] Failed to broadcast order event for Order #{}", order.getId(), ex);
         }
@@ -68,10 +68,27 @@ public class RealtimeNotificationService {
                     .timestamp(LocalDateTime.now())
                     .build();
 
-            log.info("[WebSocket] Broadcast session event: Session #{} [{}]", sessionId, eventType);
-            messagingTemplate.convertAndSend("/topic/sessions", event);
+            sendAfterCommit("/topic/sessions", event);
         } catch (Exception ex) {
             log.error("[WebSocket] Failed to broadcast session event for Session #{}", sessionId, ex);
         }
+    }
+
+    private void sendAfterCommit(String topic, Object event) {
+        if (!TransactionSynchronizationManager.isSynchronizationActive()
+                || !TransactionSynchronizationManager.isActualTransactionActive()) {
+            messagingTemplate.convertAndSend(topic, event);
+            return;
+        }
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                try {
+                    messagingTemplate.convertAndSend(topic, event);
+                } catch (RuntimeException failure) {
+                    log.warn("[WebSocket] Could not send committed event to {}", topic, failure);
+                }
+            }
+        });
     }
 }

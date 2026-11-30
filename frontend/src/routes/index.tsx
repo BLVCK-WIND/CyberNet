@@ -1,30 +1,32 @@
 import { createBrowserRouter, Navigate } from 'react-router-dom';
-import { CustomerLoginPage } from '@/features/customer/pages/CustomerLoginPage';
-import { CustomerDashboardPage } from '@/features/customer/pages/CustomerDashboardPage';
-import { CustomerMenuPage } from '@/features/customer/pages/CustomerMenuPage';
-import { CustomerOrderHistoryPage } from '@/features/customer/pages/CustomerOrderHistoryPage';
-import { CustomerLayout } from '@/components/layout/CustomerLayout';
-import { StaffLayout } from '@/components/layout/StaffLayout';
-import { AdminLayout } from '@/components/layout/AdminLayout';
-import { AdminDashboardPage } from '@/features/admin/pages/AdminDashboardPage';
-import { ZoneManagerPage } from '@/features/admin/pages/ZoneManagerPage';
-import { ManageComputersPage } from '@/features/admin/pages/ManageComputersPage';
-import { ManageItemsPage } from '@/features/admin/pages/ManageItemsPage';
-import { ManageAccountsPage } from '@/features/admin/pages/ManageAccountsPage';
-import { RevenueReportsPage } from '@/features/admin/pages/RevenueReportsPage';
-import { ComputerUsageReportPage } from '@/features/admin/pages/ComputerUsageReportPage';
-import { StaffLoginPage } from '@/features/staff/pages/StaffLoginPage';
-import { StaffDashboardPage } from '@/features/staff/pages/StaffDashboardPage';
-import { FloorMapPage } from '@/features/staff/pages/FloorMapPage';
-import { StaffOrderQueuePage } from '@/features/staff/pages/StaffOrderQueuePage';
-import { SellTimePage } from '@/features/staff/pages/SellTimePage';
-import { SessionManagerPage } from '@/features/staff/pages/SessionManagerPage';
-import { AccountManagerPage } from '@/features/staff/pages/AccountManagerPage';
-import { NotFoundPage } from '@/pages/NotFoundPage';
 import { RouteErrorBoundary } from '@/components/common/ErrorBoundary';
 import { ProtectedRoute } from '@/features/auth/ProtectedRoute';
 import { CustomerLoginRedirect } from '@/features/auth/CustomerLoginRedirect';
 import { RoleGuard } from '@/features/auth/RoleGuard';
+import {
+  CustomerLoginPage,
+  CustomerDashboardPage,
+  CustomerMenuPage,
+  CustomerOrderHistoryPage,
+  CustomerLayout,
+  StaffLayout,
+  AdminLayout,
+  AdminDashboardPage,
+  ZoneManagerPage,
+  ManageComputersPage,
+  ManageItemsPage,
+  ManageAccountsPage,
+  RevenueReportsPage,
+  ComputerUsageReportPage,
+  StaffLoginPage,
+  StaffDashboardPage,
+  FloorMapPage,
+  StaffOrderQueuePage,
+  SellTimePage,
+  SessionManagerPage,
+  AccountManagerPage,
+  NotFoundPage,
+} from './lazyPages';
 
 export const router = createBrowserRouter([
   {

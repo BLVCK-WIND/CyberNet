@@ -34,6 +34,9 @@ public class TimePurchaseResponse {
     // Thời gian
     private LocalDateTime createdAt;
     private LocalDateTime confirmedAt;
+    private Long appliedMachineMinutes;
+    private Long appliedSessionId;
+    private BigDecimal appliedPricePerHour;
 
     public TimePurchaseResponse() {
     }
@@ -70,7 +73,7 @@ public class TimePurchaseResponse {
             staffName = timePurchase.getConfirmedByStaff().getName();
         }
 
-        return new TimePurchaseResponse(
+        TimePurchaseResponse response = new TimePurchaseResponse(
                 timePurchase.getId(),
                 timePurchase.getAccount().getId(),
                 timePurchase.getAccount().getName(),
@@ -84,6 +87,10 @@ public class TimePurchaseResponse {
                 timePurchase.getCreatedAt(),
                 timePurchase.getConfirmedAt()
         );
+        response.appliedMachineMinutes = timePurchase.getAppliedMachineMinutes();
+        response.appliedSessionId = timePurchase.getAppliedSessionId();
+        response.appliedPricePerHour = timePurchase.getAppliedPricePerHour();
+        return response;
     }
 
     public Long getId() {
@@ -180,5 +187,17 @@ public class TimePurchaseResponse {
 
     public void setConfirmedAt(LocalDateTime confirmedAt) {
         this.confirmedAt = confirmedAt;
+    }
+
+    public Long getAppliedMachineMinutes() {
+        return appliedMachineMinutes;
+    }
+
+    public Long getAppliedSessionId() {
+        return appliedSessionId;
+    }
+
+    public BigDecimal getAppliedPricePerHour() {
+        return appliedPricePerHour;
     }
 }

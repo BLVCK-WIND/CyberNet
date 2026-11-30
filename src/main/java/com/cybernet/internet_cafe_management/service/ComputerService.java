@@ -7,6 +7,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import com.cybernet.internet_cafe_management.dto.request.CreateComputerRequest;
 import com.cybernet.internet_cafe_management.dto.request.UpdateComputerRequest;
@@ -108,8 +109,9 @@ public class ComputerService {
     }
 
     // Xoá máy theo id
+    @Transactional
     public void deleteComputer(Long id) {
-        Computer computer = computerRepository.findById(id)
+        Computer computer = computerRepository.findByIdWithLock(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy máy có id:" + id));
 
         if (computer.getStatus() == Computer.Status.IN_USE || sessionRepository.existsByComputerIdAndStatus(computer.getId(), Session.Status.ACTIVE)) {
@@ -128,8 +130,9 @@ public class ComputerService {
     }
 
     // Cập nhật thông tin máy trạm
+    @Transactional
     public ComputerResponse updateComputer(Long id, UpdateComputerRequest request) {
-        Computer computer = computerRepository.findById(id)
+        Computer computer = computerRepository.findByIdWithLock(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy máy có id:" + id));
 
         if (request.getCode() != null && !request.getCode().isBlank() && !request.getCode().trim().equalsIgnoreCase(computer.getCode())) {
@@ -149,13 +152,8 @@ public class ComputerService {
         }
 
         if (request.getStatus() != null && request.getStatus() != computer.getStatus()) {
-            if (computer.getStatus() == Computer.Status.IN_USE) {
-                boolean hasActiveSession = sessionRepository.existsByComputerIdAndStatus(computer.getId(), Session.Status.ACTIVE);
-                if (hasActiveSession) {
-                    throw new IllegalStateException("Không thể đổi trạng thái khi máy đang có phiên chơi hoạt động!");
-                }
-                // Nếu máy mang cờ IN_USE nhưng không có phiên chơi ACTIVE nào trong DB (kẹt trạng thái / desync),
-                // cho phép giải phóng máy về trạng thái yêu cầu (AVAILABLE hoặc MAINTENANCE)
+            if (sessionRepository.existsByComputerIdAndStatus(computer.getId(), Session.Status.ACTIVE)) {
+                throw new IllegalStateException("Không thể đổi trạng thái khi máy đang có phiên chơi hoạt động!");
             }
             computer.setStatus(request.getStatus());
         }

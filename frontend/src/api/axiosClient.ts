@@ -14,6 +14,7 @@ export const axiosClient = axios.create({
 
 // Queue for holding requests while a token refresh is in progress
 let isRefreshing = false;
+let currentRotation: { previous: string; result: Promise<string | null> } | null = null;
 let failedQueue: Array<{
   resolve: (token: string) => void;
   reject: (error: unknown) => void;
@@ -34,6 +35,10 @@ const expireAuth = (reason?: string) => {
   storage.clearAuth();
   window.dispatchEvent(new CustomEvent('auth:expired', { detail: reason }));
 };
+
+export function refreshTokenForLogout(token: string): string | Promise<string | null> {
+  return currentRotation?.previous === token ? currentRotation.result : token;
+}
 
 // Request Interceptor: Attach Bearer Token
 axiosClient.interceptors.request.use(
@@ -82,7 +87,8 @@ axiosClient.interceptors.response.use(
       if (
         originalRequest.url?.includes('/api/auth/login') ||
         originalRequest.url?.includes('/api/auth/customer-session-login') ||
-        originalRequest.url?.includes('/api/auth/refresh')
+        originalRequest.url?.includes('/api/auth/refresh') ||
+        originalRequest.url?.includes('/api/auth/logout')
       ) {
         return Promise.reject(data || error);
       }
@@ -107,14 +113,18 @@ axiosClient.interceptors.response.use(
 
       originalRequest._retry = true;
       isRefreshing = true;
+      let rotatedToken: string | null = null;
+      let resolveRotation: (token: string | null) => void = () => {};
+      currentRotation = { previous: refreshToken, result: new Promise((resolve) => { resolveRotation = resolve; }) };
 
       try {
         // Call refresh API with clean axios call
         const response = await axios.post<AuthResponse>(
           `${baseURL}/api/auth/refresh`,
           { refreshToken },
-          { headers: { 'Content-Type': 'application/json' } }
+          { headers: { 'Content-Type': 'application/json' }, timeout: 15000 }
         );
+        rotatedToken = response.data.refreshToken;
 
         if (storage.getRefreshToken() !== refreshToken) {
           processQueue(data || error);
@@ -127,6 +137,7 @@ axiosClient.interceptors.response.use(
         if (newAuth.account) {
           storage.setUser(newAuth.account);
         }
+        window.dispatchEvent(new CustomEvent('auth:refreshed'));
 
         processQueue(null, newAuth.accessToken);
         originalRequest.headers.Authorization = `Bearer ${newAuth.accessToken}`;
@@ -140,6 +151,8 @@ axiosClient.interceptors.response.use(
         return Promise.reject(refreshErr);
       } finally {
         isRefreshing = false;
+        currentRotation = null;
+        resolveRotation(rotatedToken);
       }
     }
 

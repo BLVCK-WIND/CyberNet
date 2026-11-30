@@ -38,7 +38,7 @@ class DynamicZoneServiceTest {
     @Test void existingInactiveAssignmentAllowsUnrelatedUpdates() {
         Computer computer = new Computer(); computer.setId(1L); computer.setZone("VAL");
         computer.setCode("PC-01"); computer.setPricePerHour(BigDecimal.TEN);
-        when(computers.findById(1L)).thenReturn(Optional.of(computer));
+        when(computers.findByIdWithLock(1L)).thenReturn(Optional.of(computer));
         when(computers.save(any())).thenAnswer(call -> call.getArgument(0));
         when(zones.findByCodeIgnoreCase("VAL")).thenReturn(Optional.of(Zone.builder().code("VAL").active(false).build()));
         UpdateComputerRequest request = UpdateComputerRequest.builder().zone("VAL").pricePerHour(BigDecimal.valueOf(15000)).build();

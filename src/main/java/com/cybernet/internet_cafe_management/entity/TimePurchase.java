@@ -48,6 +48,19 @@ public class TimePurchase {
     @JoinColumn(name = "confirmed_by_staff_id")
     private Account confirmedByStaff;
 
+    @Column(updatable = false)
+    private Long idempotencyActorId;
+
+    @Column(length = 36, updatable = false)
+    private String idempotencyKey;
+
+    private Long appliedMachineMinutes;
+
+    private Long appliedSessionId;
+
+    @Column(precision = 10, scale = 2)
+    private BigDecimal appliedPricePerHour;
+
     public enum PaymentMethod {
         QR, CASH
     }

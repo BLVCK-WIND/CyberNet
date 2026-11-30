@@ -54,10 +54,7 @@ export const CustomerOrderHistoryPage: React.FC = () => {
     if (loadingQrOrderId) return;
     setLoadingQrOrderId(order.id);
     try {
-      const qrData = await orderApi.generateVietQR(
-        order.totalAmount,
-        `ORDER-CYBERNET-${order.id}`
-      );
+      const qrData = await orderApi.generateVietQR(order.id);
       setQrModalOrder(order);
       setVietQrData(qrData);
       setIsQrModalOpen(true);

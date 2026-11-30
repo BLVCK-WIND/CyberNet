@@ -4,6 +4,8 @@ import com.cybernet.internet_cafe_management.entity.*;
 import com.cybernet.internet_cafe_management.repository.*;
 import com.cybernet.internet_cafe_management.service.*;
 import com.cybernet.internet_cafe_management.dto.request.*;
+import com.cybernet.internet_cafe_management.exception.DomainException;
+import com.cybernet.internet_cafe_management.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.AfterAll;
@@ -11,6 +13,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import java.net.URI;
 import java.nio.file.*;
 import java.sql.*;
 import java.util.*;
@@ -24,13 +27,11 @@ class IsolatedBillingIntegrationTest {
     static final String SCHEMA = "cybernet_safety_" + UUID.randomUUID().toString().replace("-", "");
     static String serverUrl, testUrl, username, password;
     @DynamicPropertySource static void database(DynamicPropertyRegistry registry) throws Exception {
-        Properties properties = new Properties();
-        try (var reader = Files.newBufferedReader(Path.of("src/main/resources/application-dev.properties"))) { properties.load(reader); }
-        String original = properties.getProperty("spring.datasource.url");
-        var match = java.util.regex.Pattern.compile("(jdbc:mysql://[^/]+/)[^?]*(.*)").matcher(original);
-        if (!match.matches()) throw new IllegalStateException("Expected a local MySQL JDBC URL");
-        serverUrl = match.group(1) + match.group(2); testUrl = match.group(1) + SCHEMA + match.group(2);
-        username = properties.getProperty("spring.datasource.username"); password = properties.getProperty("spring.datasource.password");
+        var settings = DisposableMySqlSettings.load();
+        serverUrl = settings.serverUrl();
+        testUrl = settings.schemaUrl(SCHEMA);
+        username = settings.user();
+        password = settings.password();
         if (!SCHEMA.matches("cybernet_safety_[a-f0-9]{32}")) throw new IllegalStateException("Invalid isolated schema");
         try (var connection = DriverManager.getConnection(serverUrl, username, password); var statement = connection.createStatement()) {
             statement.execute("CREATE DATABASE " + SCHEMA + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
@@ -78,7 +79,16 @@ class IsolatedBillingIntegrationTest {
         try {
             List<Future<Boolean>> futures = new ArrayList<>();
             for (Runnable command : List.of(first, second)) futures.add(pool.submit(() -> {
-                start.await(); try { command.run(); return true; } catch (IllegalStateException expected) { return false; }
+                start.await();
+                try {
+                    command.run();
+                    return true;
+                } catch (IllegalStateException expected) {
+                    return false;
+                } catch (DomainException expected) {
+                    if (expected.getErrorCode() != ErrorCode.ACTIVE_SESSION_EXISTS) throw expected;
+                    return false;
+                }
             }));
             start.countDown(); List<Boolean> results = new ArrayList<>();
             for (var future : futures) results.add(future.get(20, TimeUnit.SECONDS));
@@ -86,13 +96,19 @@ class IsolatedBillingIntegrationTest {
         } finally { pool.shutdownNow(); }
     }
     @Test void cleanSchemaMigratesAndValidates() {
-        assertEquals("13", flyway.info().current().getVersion().getVersion()); flyway.validate();
+        assertTrue(flyway.info().current().getVersion().compareTo(org.flywaydb.core.api.MigrationVersion.fromVersion("16")) >= 0);
+        flyway.validate();
         assertEquals(0, flyway.info().pending().length);
     }
     @Test void upgradePreservesHistoricalOrderAndCapturesLegacyBenefits() throws Exception {
         String upgrade = SCHEMA + "_upgrade";
         assertTrue(upgrade.matches("cybernet_safety_[a-f0-9]{32}_upgrade"));
-        String upgradeUrl = testUrl.replace(SCHEMA, upgrade);
+        var settings = DisposableMySqlSettings.load();
+        String upgradeUrl = settings.schemaUrl(upgrade);
+        String restored = SCHEMA + "_restored";
+        String restoredUrl = settings.schemaUrl(restored);
+        String mysqlContainer = System.getenv("CYBERNET_TEST_MYSQL_CONTAINER");
+        String mysqlBin = System.getenv("CYBERNET_TEST_MYSQL_BIN");
         try (var connection = DriverManager.getConnection(serverUrl, username, password); var statement = connection.createStatement()) {
             statement.execute("CREATE DATABASE " + upgrade + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
         }
@@ -104,9 +120,17 @@ class IsolatedBillingIntegrationTest {
                 statement.executeUpdate("INSERT INTO orders(id,session_id,computer_id,account_id,total_amount,payment_method,status) VALUES(1,1,1,1,18000,'CASH','PENDING_PAYMENT')");
                 statement.executeUpdate("INSERT INTO order_items(id,order_id,item_id,quantity,unit_price,subtotal) VALUES(1,1,6,1,18000,18000)");
             }
-            var upgraded = org.flywaydb.core.Flyway.configure().dataSource(upgradeUrl, username, password).load();
+            String migrationUrl = upgradeUrl;
+            if ((mysqlContainer != null && !mysqlContainer.isBlank()) || (mysqlBin != null && !mysqlBin.isBlank())) {
+                try (var connection = DriverManager.getConnection(serverUrl, username, password); var statement = connection.createStatement()) {
+                    statement.execute("CREATE DATABASE " + restored + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
+                }
+                restoreMysqlDump(mysqlContainer, mysqlBin, upgrade, restored);
+                migrationUrl = restoredUrl;
+            }
+            var upgraded = org.flywaydb.core.Flyway.configure().dataSource(migrationUrl, username, password).load();
             upgraded.migrate(); upgraded.validate();
-            try (var connection = DriverManager.getConnection(upgradeUrl, username, password); var statement = connection.createStatement();
+            try (var connection = DriverManager.getConnection(migrationUrl, username, password); var statement = connection.createStatement();
                  var result = statement.executeQuery("SELECT oi.package_minutes_snapshot, s.price_per_hour_snapshot, o.total_amount FROM order_items oi JOIN orders o ON oi.order_id=o.id JOIN sessions s ON o.session_id=s.id WHERE oi.id=1")) {
                 assertTrue(result.next()); assertEquals(120, result.getInt(1));
                 assertEquals(0, BigDecimal.valueOf(10000).compareTo(result.getBigDecimal(2)));
@@ -116,8 +140,49 @@ class IsolatedBillingIntegrationTest {
         } finally {
             try (var connection = DriverManager.getConnection(serverUrl, username, password); var statement = connection.createStatement()) {
                 statement.execute("DROP DATABASE IF EXISTS " + upgrade);
+                statement.execute("DROP DATABASE IF EXISTS " + restored);
             }
         }
+    }
+
+    private static void restoreMysqlDump(String container, String bin, String source, String destination) throws Exception {
+        var dump = Files.createTempFile("cybernet-disposable-backup-", ".sql");
+        try {
+            var backupCommand = mysqlCommand(container, bin, "mysqldump");
+            backupCommand.addAll(List.of("--single-transaction", "--no-tablespaces", "--set-gtid-purged=OFF", source));
+            var restoreCommand = mysqlCommand(container, bin, "mysql");
+            restoreCommand.add(destination);
+            var backup = new ProcessBuilder(backupCommand).redirectOutput(dump.toFile());
+            var restore = new ProcessBuilder(restoreCommand).redirectInput(dump.toFile());
+            runMysqlClient(backup, "Dump");
+            assertTrue(Files.size(dump) > 0, "The synthetic backup must contain schema and data");
+            runMysqlClient(restore, "Restore");
+        } finally {
+            Files.deleteIfExists(dump);
+        }
+    }
+
+    private static List<String> mysqlCommand(String container, String bin, String command) {
+        if (container != null && !container.isBlank()) {
+            return new ArrayList<>(List.of("docker", "exec", "-i", "-e", "MYSQL_PWD", container, command, "-u", username));
+        }
+        URI server = URI.create(serverUrl.substring("jdbc:".length()));
+        String port = Integer.toString(server.getPort() == -1 ? 3306 : server.getPort());
+        Path executable = Path.of(bin, command);
+        if (!Files.isRegularFile(executable)) {
+            executable = Path.of(bin, command + ".exe");
+        }
+        return new ArrayList<>(List.of(executable.toString(), "-h", server.getHost(), "-P", port, "-u", username));
+    }
+
+    private static void runMysqlClient(ProcessBuilder command, String action) throws Exception {
+        command.environment().put("MYSQL_PWD", password);
+        Process process = command.redirectError(ProcessBuilder.Redirect.INHERIT).start();
+        if (!process.waitFor(30, TimeUnit.SECONDS)) {
+            process.destroyForcibly().waitFor();
+            fail(action + " timed out");
+        }
+        assertEquals(0, process.exitValue(), action + " failed");
     }
     @Test void catalogEditsDoNotChangePurchasedBenefits() {
         Item item = item(Item.Type.PLAYTIME, "1 hour "); Long id = order(item);

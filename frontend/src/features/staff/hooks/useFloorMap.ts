@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { computerApi } from '@/api/computerApi';
 import { sessionApi } from '@/api/sessionApi';
+import type { SessionResponse } from '@/types/auth';
 import type { FloorMapComputerItem } from '@/types/computer';
 
 interface UseFloorMapOptions {
@@ -24,37 +25,26 @@ export const useFloorMap = ({
     refetch,
   } = useQuery({
     queryKey: ['staff-floormap-data'],
-    queryFn: async () => {
-      const [computersRes, sessionsRes] = await Promise.all([
-        computerApi.getComputers({ size: 100, sort: 'id,asc' }),
-        sessionApi.getSessions({ status: 'ACTIVE', size: 100 }),
+    queryFn: async ({ signal }) => {
+      const [{ content: computers }, activeSessions] = await Promise.all([
+        computerApi.getAllComputers(signal),
+        sessionApi.getAllActiveSessions(signal),
       ]);
 
-      const computers = computersRes.content || [];
-      const activeSessions = sessionsRes.content || [];
-
-      // Ghép session đang ACTIVE vào từng máy theo computerCode
-      const joinedItems: FloorMapComputerItem[] = computers.map((computer) => {
-        const session = activeSessions.find(
-          (s) => s.computerCode === computer.code || s.computerId === computer.id
-        );
-
-        return {
-          ...computer,
-          activeSession: session || null,
-        };
-      });
-
-      return {
-        computers: joinedItems,
-        rawComputers: computers,
-        activeSessions,
-      };
+      const sessionsByComputer = new Map<number, SessionResponse>();
+      for (const session of activeSessions) {
+        const current = sessionsByComputer.get(session.computerId);
+        if (!current || current.id < session.id) sessionsByComputer.set(session.computerId, session);
+      }
+      return computers.map<FloorMapComputerItem>((computer) => ({
+        ...computer,
+        activeSession: sessionsByComputer.get(computer.id) ?? null,
+      }));
     },
     refetchInterval: 10000, // 10s polling theo thỏa thuận MVP
   });
 
-  const allComputers = useMemo(() => data?.computers || [], [data?.computers]);
+  const allComputers = useMemo(() => data ?? [], [data]);
 
   // Thống kê tổng hợp số lượng máy (Dynamic theo mọi khu vực)
   const stats = useMemo(() => {

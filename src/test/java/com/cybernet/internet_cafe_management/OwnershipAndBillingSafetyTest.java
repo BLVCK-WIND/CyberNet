@@ -48,6 +48,7 @@ class OwnershipAndBillingSafetyTest {
         when(orders.save(any())).thenAnswer(c -> c.getArgument(0));
         when(sessions.findAccountId(1L)).thenReturn(Optional.of(owner.getId()));
         when(sessions.findByIdWithLock(1L)).thenReturn(Optional.of(session));
+        when(computers.findByIdWithLock(1L)).thenReturn(Optional.of(computer));
         when(sessions.save(any())).thenAnswer(c -> c.getArgument(0));
     }
     static Account account(Long id, Account.Role role) { Account a = new Account(); a.setId(id); a.setRole(role); return a; }

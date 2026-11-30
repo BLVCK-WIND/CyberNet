@@ -5,21 +5,18 @@ import com.cybernet.internet_cafe_management.dto.response.PageResponse;
 import com.cybernet.internet_cafe_management.entity.AuditLog;
 import com.cybernet.internet_cafe_management.logging.MdcLoggingFilter;
 import com.cybernet.internet_cafe_management.repository.AuditLogRepository;
-import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
  * Service ghi nhận vết hoạt động (Audit Trail).
  * Lưu lại mọi biến động nghiệp vụ nhạy cảm phục vụ chống gian lận & truy cứu trách nhiệm.
  */
-@Slf4j
 @Service
 public class AuditLogService {
 
@@ -32,7 +29,7 @@ public class AuditLogService {
     /**
      * Ghi vết thao tác tự động trích xuất thông tin người dùng từ Security Context & Client IP từ MDC.
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public void log(String action, String entityName, Long entityId, String details) {
         String actorPhone = "SYSTEM";
         String actorRole = "SYSTEM";
@@ -47,7 +44,7 @@ public class AuditLogService {
         }
 
         String ipAddress = MDC.get(MdcLoggingFilter.CLIENT_IP_KEY);
-        if (ipAddress == null || ipAddress.isBlank()) {
+        if (ipAddress == null || ipAddress.isBlank() || ipAddress.length() > 45) {
             ipAddress = "127.0.0.1";
         }
 
@@ -57,25 +54,17 @@ public class AuditLogService {
     /**
      * Ghi vết thao tác với thông số truyền trực tiếp
      */
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    @Transactional
     public void log(String actorPhone, String actorRole, String action, String entityName, Long entityId, String details, String ipAddress) {
-        try {
-            AuditLog auditLog = AuditLog.builder()
-                    .actorPhone(actorPhone != null ? actorPhone : "UNKNOWN")
-                    .actorRole(actorRole != null ? actorRole : "UNKNOWN")
-                    .action(action)
-                    .entityName(entityName)
-                    .entityId(entityId)
-                    .details(details)
-                    .ipAddress(ipAddress != null ? ipAddress : "127.0.0.1")
-                    .build();
-
-            auditLogRepository.save(auditLog);
-            log.info("[AUDIT] [{}] by {} ({}) on {} #{} - Details: {}",
-                    action, actorPhone, actorRole, entityName, entityId, details);
-        } catch (Exception ex) {
-            log.error("[AUDIT ERROR] Không thể ghi audit log cho hành động {}: {}", action, ex.getMessage(), ex);
-        }
+        auditLogRepository.save(AuditLog.builder()
+                .actorPhone(actorPhone != null ? actorPhone : "UNKNOWN")
+                .actorRole(actorRole != null ? actorRole : "UNKNOWN")
+                .action(action)
+                .entityName(entityName)
+                .entityId(entityId)
+                .details(details)
+                .ipAddress(ipAddress != null ? ipAddress : "127.0.0.1")
+                .build());
     }
 
     /**

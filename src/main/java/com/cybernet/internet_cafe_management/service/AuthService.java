@@ -67,7 +67,8 @@ public class AuthService {
                 .orElseThrow(() -> new IllegalArgumentException("Sai số điện thoại hoặc mật khẩu!"));
 
         // Verify password BCrypt
-        if (!passwordEncoder.matches(request.getPassword(), account.getPasswordHash())) {
+        if (Account.DISABLED_DEMO_PASSWORD_HASH.equals(account.getPasswordHash())
+                || !passwordEncoder.matches(request.getPassword(), account.getPasswordHash())) {
             throw new IllegalArgumentException("Sai số điện thoại hoặc mật khẩu!");
         }
 

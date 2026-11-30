@@ -102,8 +102,22 @@ Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
 
 ###
 
+# @name CustomerCreateQrOrder
+POST {{baseUrl}}/api/orders
+Content-Type: application/json
+Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
+
+{
+  "sessionId": {{CustomerLoginAtPC.response.body.id}},
+  "paymentMethod": "QR",
+  "items": [{ "itemId": 515, "quantity": 1 }]
+}
+
+###
+
 # @name CustomerGenerateVietQR
-GET {{baseUrl}}/api/files/vietqr?amount=60000&content=ORDER-CYBERNET&bankId=MBBank&accountNo=0901111111
+GET {{baseUrl}}/api/orders/{{CustomerCreateQrOrder.response.body.id}}/vietqr
+Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
 Accept: application/json
 
 ### ------------------------------------------------------------------------------

@@ -1,7 +1,6 @@
-import { invalidateAccountQueries } from '@/utils/accountQueries';
 import { CustomerSelect } from '@/components/common/CustomerSelect';
 import { useCustomerAccount } from '@/hooks/useAccountDirectory';
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Modal, Button, Tag, InputNumber, App } from 'antd';
 import {
   ClockPlus,
@@ -17,11 +16,15 @@ import {
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
-import { timePurchaseApi } from '@/api/timePurchaseApi';
-import { orderApi } from '@/api/orderApi';
+import { useAuthStore } from '@/store/authStore';
+import { getApiErrorMessage } from '@/utils/apiError';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ZoneBadge } from '@/components/common/ZoneBadge';
 import { RegisterCustomerModal } from './RegisterCustomerModal';
+import {
+  cancelTimePurchaseSale, confirmTimePurchaseWithRecovery, finishTimePurchaseSale,
+  invalidateTimePurchaseQueries, submitTimePurchaseSale, usePendingTimePurchase,
+} from '../hooks/useTimePurchaseSale';
 import type { FloorMapComputerItem } from '@/types/computer';
 import type { TimePurchaseResponse, PaymentMethod } from '@/types/timePurchase';
 import type { VietQrResponse } from '@/types/order';
@@ -53,10 +56,11 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
 }) => {
   const { message } = App.useApp();
   const queryClient = useQueryClient();
+  const actorId = useAuthStore((state) => state.user?.id);
+  const pendingSale = usePendingTimePurchase(actorId);
 
   const [step, setStep] = useState<'FORM' | 'QR_PAYMENT' | 'SUCCESS'>('FORM');
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
-  const [pricePerHour, setPricePerHour] = useState<number>(10000);
   const [selectedAmount, setSelectedAmount] = useState<number>(50000);
   const [selectedMinutes, setSelectedMinutes] = useState<number>(300);
   const [isCustomAmount, setIsCustomAmount] = useState<boolean>(false);
@@ -67,6 +71,7 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
   const [confirmingQr, setConfirmingQr] = useState(false);
   const [createdPurchase, setCreatedPurchase] = useState<TimePurchaseResponse | null>(null);
   const [vietQrData, setVietQrData] = useState<VietQrResponse | null>(null);
+  const [qrAttempt, setQrAttempt] = useState<{ key: string; confirmationStarted: boolean } | null>(null);
 
   const BASE_TARIFF = 10000;
 
@@ -76,13 +81,6 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
       setStep('FORM');
       setSelectedAccountId(initialAccountId || null);
 
-      if (targetComputer) {
-        const price = Number(targetComputer.pricePerHour) || (targetComputer.zone === 'VIP' ? 20000 : 10000);
-        setPricePerHour(price);
-      } else {
-        setPricePerHour(10000);
-      }
-
       setSelectedAmount(50000);
       setSelectedMinutes(300); // 50.000đ = 300 phút chuẩn Standard cơ sở
       setIsCustomAmount(false);
@@ -90,12 +88,15 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
       setCreatedPurchase(null);
       setVietQrData(null);
     }
-  }, [open, initialAccountId, targetComputer]);
+  }, [open, initialAccountId]);
 
   const { data: selectedAccount } = useCustomerAccount(selectedAccountId, open);
+  const activeSession = targetComputer?.activeSession;
+  const selectedSession = activeSession?.accountId === selectedAccountId ? activeSession : null;
+  const pricePerHour = Number(selectedSession?.pricePerHour ?? targetComputer?.pricePerHour) || BASE_TARIFF;
 
   // Số phút chuẩn Standard (cơ sở lưu vào bảng accounts trong DB)
-  const standardMinutes = Math.round((selectedAmount / BASE_TARIFF) * 60);
+  const standardMinutes = selectedMinutes;
   // Số phút thực tế chơi được tại máy hiện tại (nếu mở nạp từ máy)
   const machinePlayableMinutes = Math.floor((standardMinutes * BASE_TARIFF) / pricePerHour);
 
@@ -125,82 +126,105 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
 
   // Bước 1: Tạo phiếu & Xử lý thanh toán
   const handleCreatePurchase = async () => {
-    if (!selectedAccount) {
+    if (actorId == null || submitting) return;
+    const draft = pendingSale?.draft ?? (selectedAccount && {
+      accountId: selectedAccount.id,
+      minutes: standardMinutes,
+      amount: selectedAmount,
+      paymentMethod,
+    });
+    if (!draft) {
       message.error('Vui lòng chọn tài khoản khách hàng để nạp giờ!');
       return;
     }
-    if (standardMinutes <= 0 || selectedAmount <= 0) {
+    if (draft.minutes <= 0 || draft.amount <= 0) {
       message.error('Số phút nạp và số tiền phải lớn hơn 0!');
       return;
     }
 
     setSubmitting(true);
     try {
-      // 1. Tạo phiếu nạp giờ (luôn gửi số phút chuẩn Standard để backend lưu DB đúng nghiệp vụ)
-      const newPurchase = await timePurchaseApi.createTimePurchase({
-        accountId: selectedAccount.id,
-        minutes: standardMinutes,
-        amount: selectedAmount,
-        paymentMethod,
-      });
+      const { purchase, qr, operationKey } = await submitTimePurchaseSale(actorId, draft, pendingSale?.key);
 
-      if (paymentMethod === 'CASH') {
-        // Thu tiền mặt: Tự động xác nhận luôn
-        const confirmed = await timePurchaseApi.confirmTimePurchase(newPurchase.id);
-        setCreatedPurchase(confirmed);
+      setCreatedPurchase(purchase);
+      if (!qr) {
         setStep('SUCCESS');
         message.success(
-          `Đã nạp thành công ${selectedMinutes} phút cho khách hàng ${selectedAccount?.name}!`
+          `Đã nạp thành công ${purchase.minutes} phút chuẩn cho khách hàng ${purchase.accountName}!`
         );
 
-        // Làm mới cache tài khoản & sơ đồ máy
-        await Promise.all([
-          invalidateAccountQueries(queryClient),
-          queryClient.invalidateQueries({ queryKey: ['staff-floormap-data'] }),
-          queryClient.invalidateQueries({ queryKey: ['staff-quick-status-stats'] }),
-        ]);
-
-        if (onSuccess) onSuccess(confirmed);
+        await invalidateTimePurchaseQueries(queryClient);
+        onSuccess?.(purchase);
       } else {
-        // VietQR: Sinh mã QR động Napas247
-        const qr = await orderApi.generateVietQR(
-          selectedAmount,
-          `NAPGIO ${newPurchase.id} ${selectedAccount?.phone || ''}`
-        );
-        setCreatedPurchase(newPurchase);
+        setQrAttempt({ key: operationKey, confirmationStarted: false });
         setVietQrData(qr);
         setStep('QR_PAYMENT');
       }
     } catch (err: unknown) {
-      const errorObj = err as { response?: { data?: { message?: string } } };
-      message.error(errorObj.response?.data?.message || 'Không thể tạo phiếu nạp giờ lúc này!');
+      message.error(getApiErrorMessage(err, 'Không thể xử lý phiếu nạp giờ lúc này!'));
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleCancelPendingSale = async () => {
+    if (actorId == null || !pendingSale || submitting) return;
+    setSubmitting(true);
+    try {
+      const purchase = await cancelTimePurchaseSale(actorId, pendingSale.key);
+      if (purchase.status === 'CONFIRMED') {
+        setCreatedPurchase(purchase);
+        setStep('SUCCESS');
+        message.info(`Phiếu #${purchase.id} đã thanh toán.`);
+        onSuccess?.(purchase);
+      } else {
+        message.success(`Đã hủy phiếu #${purchase.id}.`);
+      }
+      await invalidateTimePurchaseQueries(queryClient);
+    } catch (err: unknown) {
+      message.error(getApiErrorMessage(err, 'Không thể hủy phiếu nạp giờ lúc này!'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const leaveQrPayment = () => {
+    setQrAttempt(null);
+    setCreatedPurchase(null);
+    setVietQrData(null);
+    setStep('FORM');
+  };
+
+  const parkQrPayment = () => {
+    if (qrAttempt && !qrAttempt.confirmationStarted) finishTimePurchaseSale(actorId, qrAttempt.key);
+    leaveQrPayment();
+  };
+
+  const closeModal = () => {
+    if (submitting || confirmingQr) return;
+    if (step === 'QR_PAYMENT') leaveQrPayment();
+    onClose();
+  };
+
   // Bước 2: Xác nhận thanh toán VietQR
   const handleConfirmQr = async () => {
-    if (!createdPurchase) return;
+    if (!createdPurchase || confirmingQr) return;
+    if (qrAttempt) setQrAttempt({ ...qrAttempt, confirmationStarted: true });
     setConfirmingQr(true);
     try {
-      const confirmed = await timePurchaseApi.confirmTimePurchase(createdPurchase.id);
+      const confirmed = await confirmTimePurchaseWithRecovery(createdPurchase.id);
+      finishTimePurchaseSale(actorId, qrAttempt?.key);
+      setQrAttempt(null);
       setCreatedPurchase(confirmed);
       setStep('SUCCESS');
       message.success(
-        `Đã nhận thanh toán QR và nạp ${confirmed.minutes} phút cho ${selectedAccount?.name}!`
+        `Đã nhận thanh toán QR và nạp ${confirmed.minutes} phút chuẩn cho ${confirmed.accountName}!`
       );
 
-      await Promise.all([
-        invalidateAccountQueries(queryClient),
-        queryClient.invalidateQueries({ queryKey: ['staff-floormap-data'] }),
-        queryClient.invalidateQueries({ queryKey: ['staff-quick-status-stats'] }),
-      ]);
-
-      if (onSuccess) onSuccess(confirmed);
+      await invalidateTimePurchaseQueries(queryClient);
+      onSuccess?.(confirmed);
     } catch (err: unknown) {
-      const errorObj = err as { response?: { data?: { message?: string } } };
-      message.error(errorObj.response?.data?.message || 'Không thể xác nhận thanh toán!');
+      message.error(getApiErrorMessage(err, 'Không thể xác nhận thanh toán!'));
     } finally {
       setConfirmingQr(false);
     }
@@ -215,7 +239,7 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
     <>
       <Modal
       open={open}
-      onCancel={onClose}
+      onCancel={closeModal}
       footer={null}
       width={560}
       centered
@@ -474,7 +498,7 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
                 <div className="text-xs text-success font-semibold flex items-center gap-1">
                   <CheckCircle2 className="w-3.5 h-3.5 text-success shrink-0" />
                   <span>
-                    Gia hạn máy {targetComputer.code}: <strong className="font-mono text-sand">+{machinePlayableMinutes} phút</strong> (~{(machinePlayableMinutes / 60).toFixed(1)}h)
+                    Ước tính tại máy {targetComputer.code} <strong className="font-mono text-sand">+{machinePlayableMinutes} phút</strong> (~{(machinePlayableMinutes / 60).toFixed(1)}h)
                   </span>
                 </div>
               )}
@@ -484,15 +508,22 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
                 +{targetComputer ? machinePlayableMinutes : standardMinutes}p
               </span>
               <span className="text-[11px] text-mist">
-                {targetComputer ? 'cộng vào phiên máy' : 'cộng vào tài khoản'}
+                {targetComputer ? 'ước tính phút chơi' : 'cộng vào tài khoản'}
               </span>
             </div>
           </GlassCard>
 
-          {/* Action buttons */}
+          {pendingSale && (
+            <div className="flex items-center justify-between gap-2">
+              <p role="status" className="text-xs text-gold">
+                Phiếu đang xử lý cho hội viên #{pendingSale.draft.accountId} • {pendingSale.draft.amount.toLocaleString('vi-VN')} đ
+              </p>
+              <Button type="text" danger disabled={submitting} onClick={handleCancelPendingSale}>Hủy phiếu</Button>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3 pt-2">
             <Button
-              onClick={onClose}
+              onClick={closeModal}
               disabled={submitting}
               className="h-11 rounded-xl text-xs bg-slate/40 border border-mist/25 text-sand hover:text-white cursor-pointer"
             >
@@ -503,10 +534,10 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
               type="primary"
               loading={submitting}
               onClick={handleCreatePurchase}
-              disabled={!selectedAccount || selectedMinutes <= 0}
+              disabled={!pendingSale && (!selectedAccount || selectedMinutes <= 0)}
               className="h-11 rounded-xl text-xs bg-gradient-to-r from-gold to-gold-dark hover:from-gold-light hover:to-gold text-midnight font-bold border-none shadow-[0_4px_16px_rgba(189,152,117,0.3)] cursor-pointer"
             >
-              {paymentMethod === 'CASH' ? 'Thu tiền mặt & Nạp ngay' : 'Tạo mã VietQR'}
+              {pendingSale ? 'Tiếp tục phiếu đang xử lý' : paymentMethod === 'CASH' ? 'Thu tiền mặt & Nạp ngay' : 'Tạo mã VietQR'}
             </Button>
           </div>
         </div>
@@ -558,11 +589,11 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
           {/* Nút hành động */}
           <div className="grid grid-cols-2 gap-3 pt-2">
             <Button
-              onClick={() => setStep('FORM')}
+              onClick={parkQrPayment}
               disabled={confirmingQr}
               className="h-11 rounded-xl text-xs bg-slate/40 border border-mist/25 text-sand cursor-pointer"
             >
-              Quay lại
+              {qrAttempt && !qrAttempt.confirmationStarted ? 'Để sau' : 'Quay lại'}
             </Button>
 
             <Button
@@ -620,24 +651,25 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
                 <span>Số điện thoại:</span>
                 <strong className="text-sand font-mono">{createdPurchase.accountPhone}</strong>
               </div>
-              <div className="flex justify-between">
-                <span>Đơn giá áp dụng:</span>
-                <strong className="text-sand">
-                  {targetComputer ? `${targetComputer.code} (${targetComputer.zone}) - ` : 'Chuẩn Standard - '}
-                  {new Intl.NumberFormat('vi-VN').format(pricePerHour)}đ/h
-                </strong>
-              </div>
+              {createdPurchase.appliedPricePerHour != null && (
+                <div className="flex justify-between">
+                  <span>Đơn giá phiên:</span>
+                  <strong className="text-sand">
+                    {new Intl.NumberFormat('vi-VN').format(createdPurchase.appliedPricePerHour)}đ/h
+                  </strong>
+                </div>
+              )}
               <div className="flex justify-between">
                 <span>Số phút chuẩn Standard:</span>
                 <strong className="text-sand font-mono">
                   +{createdPurchase.minutes} phút
                 </strong>
               </div>
-              {targetComputer && (
+              {createdPurchase.appliedSessionId != null && createdPurchase.appliedMachineMinutes != null && (
                 <div className="flex justify-between text-success">
-                  <span>Gia hạn phiên máy {targetComputer.code}:</span>
+                  <span>Đã gia hạn phiên #{createdPurchase.appliedSessionId}</span>
                   <strong className="font-mono font-bold">
-                    +{Math.floor((createdPurchase.minutes * BASE_TARIFF) / pricePerHour)} phút (~{(Math.floor((createdPurchase.minutes * BASE_TARIFF) / pricePerHour) / 60).toFixed(1)}h)
+                    +{createdPurchase.appliedMachineMinutes} phút
                   </strong>
                 </div>
               )}

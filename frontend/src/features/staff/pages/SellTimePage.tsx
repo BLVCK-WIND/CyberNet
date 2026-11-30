@@ -1,4 +1,3 @@
-import { invalidateAccountQueries } from '@/utils/accountQueries';
 import { CustomerSelect } from '@/components/common/CustomerSelect';
 import { useCustomerAccount } from '@/hooks/useAccountDirectory';
 import React, { useState } from 'react';
@@ -30,12 +29,17 @@ import { vietnamTimestamp } from '@/utils/vietnamTime';
 import { timePurchaseApi } from '@/api/timePurchaseApi';
 import { sessionApi } from '@/api/sessionApi';
 import { orderApi } from '@/api/orderApi';
+import { useAuthStore } from '@/store/authStore';
+import { getApiErrorMessage } from '@/utils/apiError';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { RegisterCustomerModal } from '../components/RegisterCustomerModal';
+import {
+  cancelTimePurchaseSale, confirmTimePurchaseWithRecovery, finishTimePurchaseSale,
+  invalidateTimePurchaseQueries, submitTimePurchaseSale, usePendingTimePurchase,
+} from '../hooks/useTimePurchaseSale';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import type { TimePurchaseResponse, PaymentMethod } from '@/types/timePurchase';
 import type { VietQrResponse } from '@/types/order';
-import type { SessionResponse } from '@/types/auth';
 
 dayjs.extend(relativeTime);
 dayjs.locale('vi');
@@ -54,6 +58,8 @@ export const SellTimePage: React.FC = () => {
   useDocumentTitle('Bán giờ chơi (Sell Time POS) • CyberNet');
   const { message } = App.useApp();
   const queryClient = useQueryClient();
+  const actorId = useAuthStore((state) => state.user?.id);
+  const pendingSale = usePendingTimePurchase(actorId);
 
   // Form state
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
@@ -70,13 +76,14 @@ export const SellTimePage: React.FC = () => {
   const [vietQrData, setVietQrData] = useState<VietQrResponse | null>(null);
   const [confirmingQr, setConfirmingQr] = useState(false);
   const [actionInProgressId, setActionInProgressId] = useState<number | null>(null);
+  const [qrAttempt, setQrAttempt] = useState<{ key: string; confirmationStarted: boolean } | null>(null);
 
   const { data: selectedAccount } = useCustomerAccount(selectedAccountId);
 
   // 2. Lấy danh sách các phiên chơi đang ACTIVE để phát hiện máy khách đang ngồi
-  const { data: activeSessionsData } = useQuery({
+  const { data: activeSessions } = useQuery({
     queryKey: ['staff-active-sessions-lookup'],
-    queryFn: () => sessionApi.getSessions({ status: 'ACTIVE', size: 100 }),
+    queryFn: ({ signal }) => sessionApi.getAllActiveSessions(signal),
     refetchInterval: 10000,
   });
 
@@ -92,13 +99,12 @@ export const SellTimePage: React.FC = () => {
     refetchInterval: 10000,
   });
 
-  const activeSessions: SessionResponse[] = activeSessionsData?.content || [];
   const recentPurchases: TimePurchaseResponse[] = timePurchasesData?.content || [];
 
 
   // Kiểm tra xem khách hàng này có đang ngồi ở máy nào không
   const activeSessionOfCustomer = selectedAccount
-    ? activeSessions.find(
+    ? activeSessions?.find(
         (s) => s.accountId === selectedAccount.id || s.accountPhone === selectedAccount.phone
       )
     : null;
@@ -142,87 +148,114 @@ export const SellTimePage: React.FC = () => {
 
   // Xử lý tạo và xác nhận nạp giờ
   const handleCreatePurchase = async () => {
-    if (!selectedAccount) {
+    if (actorId == null || submitting) return;
+    const draft = pendingSale?.draft ?? (selectedAccount && {
+      accountId: selectedAccount.id,
+      minutes: selectedMinutes,
+      amount: selectedAmount,
+      paymentMethod,
+    });
+    if (!draft) {
       message.error('Vui lòng chọn tài khoản khách hàng để nạp giờ!');
       return;
     }
-    if (selectedMinutes <= 0 || selectedAmount <= 0) {
+    if (draft.minutes <= 0 || draft.amount <= 0) {
       message.error('Số phút nạp và số tiền phải lớn hơn 0!');
       return;
     }
 
     setSubmitting(true);
     try {
-      // 1. Tạo phiếu nạp giờ
-      const newPurchase = await timePurchaseApi.createTimePurchase({
-        accountId: selectedAccount.id,
-        minutes: selectedMinutes,
-        amount: selectedAmount,
-        paymentMethod,
-      });
+      const { purchase, qr, operationKey } = await submitTimePurchaseSale(actorId, draft, pendingSale?.key);
 
-      if (paymentMethod === 'CASH') {
-        // Thu tiền mặt: Tự động xác nhận nạp vào tài khoản
-        const confirmed = await timePurchaseApi.confirmTimePurchase(newPurchase.id);
-
+      if (!qr) {
         message.success(
-          `Đã nạp thành công ${formatMinutes(confirmed.minutes)} (${new Intl.NumberFormat(
+          `Đã nạp thành công ${formatMinutes(purchase.minutes)} chuẩn (${new Intl.NumberFormat(
             'vi-VN',
             { style: 'currency', currency: 'VND' }
-          ).format(confirmed.amount)}) cho khách ${selectedAccount?.name}!`
+          ).format(purchase.amount)}) cho khách ${purchase.accountName}!`
         );
 
-        // Làm mới cache tài khoản, sơ đồ máy và lịch sử nạp
-        await Promise.all([
-          invalidateAccountQueries(queryClient),
-          queryClient.invalidateQueries({ queryKey: ['staff-recent-time-purchases'] }),
-          queryClient.invalidateQueries({ queryKey: ['staff-floormap-data'] }),
-          queryClient.invalidateQueries({ queryKey: ['staff-quick-status-stats'] }),
-        ]);
+        await invalidateTimePurchaseQueries(queryClient);
 
         // Reset về mặc định
         setSelectedAmount(50000);
         setSelectedMinutes(300);
       } else {
-        // VietQR: Sinh mã QR động Napas247
-        const qr = await orderApi.generateVietQR(
-          selectedAmount,
-          `NAPGIO ${newPurchase.id} ${selectedAccount?.phone || ''}`
-        );
-        setCreatedPurchase(newPurchase);
+        setQrAttempt({ key: operationKey, confirmationStarted: false });
+        setCreatedPurchase(purchase);
         setVietQrData(qr);
         setQrModalOpen(true);
       }
     } catch (err: unknown) {
-      const errorObj = err as { response?: { data?: { message?: string } } };
-      message.error(errorObj.response?.data?.message || 'Không thể tạo phiếu nạp giờ lúc này!');
+      message.error(getApiErrorMessage(err, 'Không thể xử lý phiếu nạp giờ lúc này!'));
     } finally {
       setSubmitting(false);
     }
   };
 
+  const handleCancelPendingSale = async () => {
+    if (actorId == null || !pendingSale || submitting) return;
+    setSubmitting(true);
+    try {
+      const purchase = await cancelTimePurchaseSale(actorId, pendingSale.key);
+      if (purchase.status === 'CONFIRMED') message.info(`Phiếu #${purchase.id} đã thanh toán.`);
+      else message.success(`Đã hủy phiếu #${purchase.id}.`);
+      await invalidateTimePurchaseQueries(queryClient);
+    } catch (err: unknown) {
+      message.error(getApiErrorMessage(err, 'Không thể hủy phiếu nạp giờ lúc này!'));
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const closeQrModal = () => {
+    if (confirmingQr) return;
+    setQrAttempt(null);
+    setQrModalOpen(false);
+    setCreatedPurchase(null);
+    setVietQrData(null);
+  };
+
+  const parkQrModal = () => {
+    if (qrAttempt && !qrAttempt.confirmationStarted) finishTimePurchaseSale(actorId, qrAttempt.key);
+    closeQrModal();
+  };
+
+  const handleShowPurchaseQr = async (purchase: TimePurchaseResponse) => {
+    setActionInProgressId(purchase.id);
+    try {
+      const qr = await orderApi.generateTimePurchaseVietQR(purchase.id);
+      setQrAttempt(null);
+      setCreatedPurchase(purchase);
+      setVietQrData(qr);
+      setQrModalOpen(true);
+    } catch (err: unknown) {
+      message.error(getApiErrorMessage(err, 'Không thể mở mã VietQR của phiếu này!'));
+    } finally {
+      setActionInProgressId(null);
+    }
+  };
+
   // Xác nhận nạp tiền sau khi khách quét mã VietQR thành công
   const handleConfirmQrPayment = async () => {
-    if (!createdPurchase) return;
+    if (!createdPurchase || confirmingQr) return;
+    if (qrAttempt) setQrAttempt({ ...qrAttempt, confirmationStarted: true });
     setConfirmingQr(true);
     try {
-      const confirmed = await timePurchaseApi.confirmTimePurchase(createdPurchase.id);
+      const confirmed = await confirmTimePurchaseWithRecovery(createdPurchase.id);
+      finishTimePurchaseSale(actorId, qrAttempt?.key);
+      setQrAttempt(null);
       message.success(
-        `Đã nhận thanh toán VietQR và nạp ${formatMinutes(confirmed.minutes)} cho ${selectedAccount?.name}!`
+        `Đã nhận thanh toán VietQR và nạp ${formatMinutes(confirmed.minutes)} chuẩn cho ${confirmed.accountName}!`
       );
       setQrModalOpen(false);
       setCreatedPurchase(null);
       setVietQrData(null);
 
-      await Promise.all([
-        invalidateAccountQueries(queryClient),
-        queryClient.invalidateQueries({ queryKey: ['staff-recent-time-purchases'] }),
-        queryClient.invalidateQueries({ queryKey: ['staff-floormap-data'] }),
-        queryClient.invalidateQueries({ queryKey: ['staff-quick-status-stats'] }),
-      ]);
+      await invalidateTimePurchaseQueries(queryClient);
     } catch (err: unknown) {
-      const errorObj = err as { response?: { data?: { message?: string } } };
-      message.error(errorObj.response?.data?.message || 'Không thể xác nhận giao dịch QR!');
+      message.error(getApiErrorMessage(err, 'Không thể xác nhận giao dịch QR!'));
     } finally {
       setConfirmingQr(false);
     }
@@ -232,14 +265,9 @@ export const SellTimePage: React.FC = () => {
   const handleQuickConfirm = async (purchaseId: number) => {
     setActionInProgressId(purchaseId);
     try {
-      await timePurchaseApi.confirmTimePurchase(purchaseId);
+      await confirmTimePurchaseWithRecovery(purchaseId);
       message.success(`Đã duyệt thành công giao dịch nạp giờ #${purchaseId}!`);
-      await Promise.all([
-        invalidateAccountQueries(queryClient),
-        queryClient.invalidateQueries({ queryKey: ['staff-recent-time-purchases'] }),
-        queryClient.invalidateQueries({ queryKey: ['staff-floormap-data'] }),
-        queryClient.invalidateQueries({ queryKey: ['staff-quick-status-stats'] }),
-      ]);
+      await invalidateTimePurchaseQueries(queryClient);
     } catch (err: unknown) {
       const errorObj = err as { response?: { data?: { message?: string } } };
       message.error(errorObj.response?.data?.message || 'Lỗi khi duyệt giao dịch!');
@@ -504,16 +532,23 @@ export const SellTimePage: React.FC = () => {
                 </button>
               </div>
 
-              {/* Nút bấm Submit */}
+              {pendingSale && (
+                <div className="flex items-center justify-between gap-2">
+                  <p role="status" className="text-xs text-gold">
+                    Phiếu đang xử lý cho hội viên #{pendingSale.draft.accountId} • {pendingSale.draft.amount.toLocaleString('vi-VN')} đ
+                  </p>
+                  <Button type="text" danger disabled={submitting} onClick={handleCancelPendingSale}>Hủy phiếu</Button>
+                </div>
+              )}
               <Button
                 type="primary"
                 size="large"
                 loading={submitting}
                 onClick={handleCreatePurchase}
-                disabled={!selectedAccount || selectedAmount <= 0}
+                disabled={!pendingSale && (!selectedAccount || selectedAmount <= 0)}
                 className="w-full h-12 rounded-xl bg-gradient-to-r from-gold to-gold-dark hover:from-gold-light hover:to-gold text-midnight font-bold text-sm tracking-wide border-none shadow-[0_4px_20px_rgba(189,152,117,0.35)] cursor-pointer"
               >
-                {paymentMethod === 'CASH' ? 'THU TIỀN MẶT & NẠP GIỜ NGAY' : 'TẠO MÃ VIETQR THANH TOÁN'}
+                {pendingSale ? 'TIẾP TỤC PHIẾU ĐANG XỬ LÝ' : paymentMethod === 'CASH' ? 'THU TIỀN MẶT & NẠP GIỜ NGAY' : 'TẠO MÃ VIETQR THANH TOÁN'}
               </Button>
             </div>
           </GlassCard>
@@ -609,13 +644,29 @@ export const SellTimePage: React.FC = () => {
                         </div>
 
                         <span className="text-xs font-mono font-extrabold text-[#4ADE80]">
-                          +{formatMinutes(purchase.minutes)}
+                          +{formatMinutes(purchase.minutes)} chuẩn
                         </span>
                       </div>
+                      {purchase.appliedSessionId != null && purchase.appliedMachineMinutes != null && (
+                        <div className="text-[11px] text-mist text-right">
+                          Phiên #{purchase.appliedSessionId} • +{formatMinutes(purchase.appliedMachineMinutes)} chơi
+                        </div>
+                      )}
 
-                      {/* Nếu đơn PENDING: Hiển thị 2 nút Duyệt / Hủy nhanh */}
+                      {/* Cho phép xem lại mã và xử lý phiếu đang chờ */}
                       {isPending ? (
-                        <div className="flex items-center justify-end gap-2 mt-2.5 pt-2 border-t border-warning/20">
+                        <div className="flex flex-wrap items-center justify-end gap-2 mt-2.5 pt-2 border-t border-warning/20">
+                          {purchase.paymentMethod === 'QR' && (
+                            <Button
+                              size="small"
+                              icon={<QrCode className="w-3.5 h-3.5" />}
+                              disabled={actionInProgressId != null}
+                              onClick={() => handleShowPurchaseQr(purchase)}
+                              className="rounded-lg text-[11px] h-7"
+                            >
+                              Mã QR
+                            </Button>
+                          )}
                           <Button
                             size="small"
                             danger
@@ -650,11 +701,7 @@ export const SellTimePage: React.FC = () => {
       {/* 3. Modal Quét Mã VietQR Napas247 Động */}
       <Modal
         open={qrModalOpen}
-        onCancel={() => {
-          setQrModalOpen(false);
-          setCreatedPurchase(null);
-          setVietQrData(null);
-        }}
+        onCancel={closeQrModal}
         footer={null}
         centered
         width={420}
@@ -673,7 +720,7 @@ export const SellTimePage: React.FC = () => {
           </div>
 
           <p className="text-xs text-mist">
-            Yêu cầu khách hàng mở App Ngân hàng bất kỳ hoặc Ví điện tử quét mã bên dưới để nạp giờ:
+            Phiếu #{createdPurchase?.id}. Khách quét mã bằng ứng dụng ngân hàng hoặc ví điện tử để nạp giờ.
           </p>
 
           {/* Khung ảnh QR Code */}
@@ -697,27 +744,28 @@ export const SellTimePage: React.FC = () => {
               <span className="text-mist">Số tiền nạp:</span>
               <span className="font-mono font-bold text-gold text-sm">
                 {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(
-                  selectedAmount
+                  createdPurchase?.amount ?? 0
                 )}
               </span>
             </div>
             <div className="flex justify-between">
               <span className="text-mist">Thời gian quy đổi:</span>
-              <span className="font-mono text-sand font-bold">+{formatMinutes(selectedMinutes)}</span>
+              <span className="font-mono text-sand font-bold">+{formatMinutes(createdPurchase?.minutes ?? 0)}</span>
             </div>
             <div className="flex justify-between">
               <span className="text-mist">Khách hàng:</span>
-              <span className="text-sand">{selectedAccount?.name} ({selectedAccount?.phone})</span>
+              <span className="text-sand">{createdPurchase?.accountName} ({createdPurchase?.accountPhone})</span>
             </div>
           </div>
 
           {/* Nút hoàn tất */}
           <div className="flex items-center gap-2 pt-2">
             <Button
-              onClick={() => setQrModalOpen(false)}
+              onClick={parkQrModal}
+              disabled={confirmingQr}
               className="flex-1 h-10 rounded-xl bg-transparent border-mist/20 text-mist hover:text-sand"
             >
-              Đóng lại
+              {qrAttempt && !qrAttempt.confirmationStarted ? 'Để sau' : 'Đóng lại'}
             </Button>
             <Button
               type="primary"

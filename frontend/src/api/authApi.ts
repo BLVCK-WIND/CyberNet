@@ -1,4 +1,4 @@
-import { axiosClient } from './axiosClient';
+import { axiosClient, refreshTokenForLogout } from './axiosClient';
 import type {
   CustomerLoginRequest,
   CustomerAuthResponse,
@@ -9,6 +9,7 @@ import type {
 } from '@/types/auth';
 
 export const authApi = {
+  refreshTokenForLogout,
   /**
    * Khách hàng quét mã QR tại bàn đăng nhập phiên bằng SĐT và mã máy
    * Endpoint: POST /api/auth/customer-session-login

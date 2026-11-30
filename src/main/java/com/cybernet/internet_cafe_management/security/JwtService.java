@@ -13,14 +13,23 @@ import java.util.Date;
 @Service
 public class JwtService {
 
-    @Value("${jwt.secret}")
-    private String secretKey;
+    private final SecretKey signingKey;
+    private final JwtParser parser;
+    private final long accessTokenExpiration;
+    private final long refreshTokenExpiration;
 
-    @Value("${jwt.access-token-expiration-ms}")
-    private long accessTokenExpiration;
-
-    @Value("${jwt.refresh-token-expiration-ms}")
-    private long refreshTokenExpiration;
+    public JwtService(@Value("${jwt.secret}") String secret,
+                      @Value("${jwt.access-token-expiration-ms}") long accessTokenExpiration,
+                      @Value("${jwt.refresh-token-expiration-ms}") long refreshTokenExpiration) {
+        byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
+        if (keyBytes.length < 32 || secret.isBlank()) {
+            throw new IllegalArgumentException("JWT_SECRET must contain at least 32 bytes.");
+        }
+        this.signingKey = Keys.hmacShaKeyFor(keyBytes);
+        this.parser = Jwts.parser().verifyWith(signingKey).build();
+        this.accessTokenExpiration = accessTokenExpiration;
+        this.refreshTokenExpiration = refreshTokenExpiration;
+    }
 
     /** The account ID and auth generation bind the signed role to a specific login state. */
     public String generateAccessToken(Account account) {
@@ -31,12 +40,12 @@ public class JwtService {
                 .claim("authGeneration", account.getAuthGeneration())
                 .issuedAt(new Date())
                 .expiration(new Date(System.currentTimeMillis() + accessTokenExpiration))
-                .signWith(getSigningKey())
+                .signWith(signingKey)
                 .compact();
     }
 
     AccessToken readAccessToken(String token) {
-        Claims claims = extractAllClaims(token);
+        Claims claims = parser.parseSignedClaims(token).getPayload();
         return new AccessToken(claims.getSubject(), claims.get("accountId", Long.class),
                 claims.get("role", String.class), claims.get("authGeneration", String.class));
     }
@@ -53,25 +62,4 @@ public class JwtService {
         return accessTokenExpiration;
     }
 
-    // ======= PRIVATE HELPERS =======
-
-    /**
-     * Parse và validate tất cả claims từ JWT token
-     * Tự động kiểm tra chữ ký + thời hạn
-     */
-    private Claims extractAllClaims(String token) {
-        return Jwts.parser()
-                .verifyWith(getSigningKey())
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
-    }
-
-    /**
-     * Tạo SecretKey từ chuỗi secret (HMAC-SHA256)
-     * Secret phải >= 256 bit (32 bytes) để đảm bảo an toàn
-     */
-    private SecretKey getSigningKey() {
-        return Keys.hmacShaKeyFor(secretKey.getBytes(StandardCharsets.UTF_8));
-    }
 }

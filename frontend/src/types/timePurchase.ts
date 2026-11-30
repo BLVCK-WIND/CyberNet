@@ -22,4 +22,7 @@ export interface TimePurchaseResponse {
   confirmedByStaffName: string | null;
   createdAt: string;
   confirmedAt: string | null;
+  appliedMachineMinutes?: number | null;
+  appliedSessionId?: number | null;
+  appliedPricePerHour?: number | null;
 }

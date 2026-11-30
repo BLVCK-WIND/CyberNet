@@ -17,6 +17,7 @@ public enum ErrorCode {
     NOT_FOUND("Không tìm thấy tài nguyên yêu cầu"),
     CONFLICT("Xung đột trạng thái hoặc dữ liệu tài nguyên"),
     RATE_LIMITED("Quá nhiều yêu cầu, vui lòng thử lại sau"),
+    PAYMENT_UNAVAILABLE("Thanh toán VietQR hiện chưa khả dụng"),
     INTERNAL_ERROR("Hệ thống đang gặp sự cố, vui lòng thử lại sau"),
 
     // === LỖI NGHIỆP VỤ (BUSINESS RULES) ===
