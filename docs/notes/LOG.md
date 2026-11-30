@@ -1,5 +1,12 @@
 # 📒 Nhật ký học tập & phát triển — Dự án CyberNet
 
+### 30/11/2026 — Quy tắc ghi chú thu/chi tiền mặt trong Demo 2
+
+- Demo 2 tập trung vào nút **Ghi chú thu/chi tiền mặt** trên đơn đã thanh toán. Nhân viên nhập lý do và một khoản tiền mặt quầy đã thu hoặc chi. Backend chỉ lưu khi có lý do và đúng một số tiền dương. Hệ thống ghi mã đơn, người thao tác và thời điểm.
+- Hai ô **Cộng tiền mặt** và **Trừ tiền mặt** mặc định là `0đ` và đều chỉnh được. Khi nhập số dương vào một ô, ô còn lại tự về `0đ`. Ví dụ, trước khi lưu, đổi từ cộng `20.000đ` sang trừ `20.000đ` thì ô cộng tự về `0đ`.
+- Báo cáo tách khoản tiền mặt điều chỉnh và cho chủ quán xem ghi chú gốc. Đơn đã nhận `20.000đ` qua VietQR rồi trả khách `20.000đ` bằng tiền mặt vẫn ghi `+20.000đ` chuyển khoản và `−20.000đ` tiền mặt. Thực thu ròng của đơn là `0đ`.
+- Khi sửa khoản đã lưu, giữ ghi chú gốc và ghi khoản bù có lý do, gắn với ghi chú nhập sai. Ví dụ, đã ghi trừ `20.000đ` trong khi thực chi `10.000đ` thì ghi bù `+10.000đ`. Khoản bù sửa số liệu của lần ghi trước.
+
 ### 17/11/2026 — Chạy thử tại quầy và rà soát tình huống lỗi
 
 - Mở lại backend và MySQL qua Docker Compose sau khi khởi động lại Windows, chạy frontend Vite Preview và đăng nhập vào sơ đồ quầy. `.env` vẫn được dùng làm cấu hình, còn volume MySQL giữ dữ liệu giữa các lần chạy.
