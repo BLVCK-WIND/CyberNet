@@ -34,7 +34,7 @@ RUN addgroup -S cybernet && adduser -S cybernet -G cybernet
 WORKDIR /app
 
 # Prepare directories with proper ownership
-RUN mkdir -p /app/logs && chown -R cybernet:cybernet /app
+RUN mkdir -p /app/logs /app/uploads && chown -R cybernet:cybernet /app
 
 # Copy compiled JAR from builder stage
 COPY --from=builder --chown=cybernet:cybernet /build/target/*.jar /app/app.jar

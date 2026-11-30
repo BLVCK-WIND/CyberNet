@@ -52,9 +52,9 @@ export const ConfirmOrderModal: React.FC<ConfirmOrderModalProps> = ({
     }).format(val);
   };
 
+  const paymentReference = `ORDER CYBERNET ${order.id}`;
   const copyTransferContent = () => {
-    const text = `ORDER-CYBERNET-${order.id}`;
-    navigator.clipboard.writeText(text);
+    navigator.clipboard.writeText(paymentReference);
     setCopied(true);
     message.success('Đã sao chép nội dung chuyển khoản!');
     setTimeout(() => setCopied(false), 2000);
@@ -236,7 +236,7 @@ export const ConfirmOrderModal: React.FC<ConfirmOrderModalProps> = ({
                   title="Bấm để sao chép"
                 >
                   {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>ORDER-CYBERNET-{order.id}</span>
+                  <span>{paymentReference}</span>
                 </button>
               </div>
             )}
@@ -294,7 +294,7 @@ export const ConfirmOrderModal: React.FC<ConfirmOrderModalProps> = ({
               <p className="text-[11px] text-cyan-200/80 pl-5.5">
                 Vui lòng mở ứng dụng ngân hàng / thông báo biến động số dư của quán và đối soát chính xác số tiền{' '}
                 <strong className="text-gold font-mono">{formatCurrency(order.totalAmount)}</strong> kèm nội dung{' '}
-                <strong className="text-cyan-300 font-mono">ORDER-CYBERNET-{order.id}</strong> trước khi duyệt.
+                <strong className="text-cyan-300 font-mono">{paymentReference}</strong> trước khi duyệt.
                 {hasPlaytime && !order.sessionId && (
                   <span className="block mt-1 text-cyan-100 font-semibold">
                     * Lưu ý: Máy chưa mở phiên. Giờ chơi sẽ được nạp vào tài khoản khách (khách tự đăng nhập PC để mở máy).

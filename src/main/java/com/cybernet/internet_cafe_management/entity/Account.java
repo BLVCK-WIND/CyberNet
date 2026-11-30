@@ -1,6 +1,7 @@
 package com.cybernet.internet_cafe_management.entity;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 import java.util.UUID;
 
 import org.hibernate.annotations.CreationTimestamp;
@@ -14,6 +15,7 @@ import lombok.NoArgsConstructor;
 @Data                      // Lombok: tự sinh getter, setter, toString, equals, hashCode
 @NoArgsConstructor         // Lombok: tự sinh constructor không tham số (JPA bắt buộc phải có)
 public class Account {
+    public static final String DISABLED_DEMO_PASSWORD_HASH = "!disabled-demo-credential";
 
     @Id // Đánh dấu đây là khóa chính (Primary Key)
     @GeneratedValue(strategy = GenerationType.IDENTITY) // Tự tăng do database quản lý (AUTO_INCREMENT)
@@ -52,6 +54,10 @@ public class Account {
     // Staff/Admin không dùng field này, giá trị giữ nguyên = 0
     @Column(nullable = false)
     private int remainingMinutes = 0;
+
+    /** Unused value smaller than one standard minute, in tariff times minutes. */
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal playtimeRemainder = BigDecimal.ZERO;
 
     // Thời điểm tạo tài khoản — tự động gán khi INSERT, không cho phép sửa
     @CreationTimestamp

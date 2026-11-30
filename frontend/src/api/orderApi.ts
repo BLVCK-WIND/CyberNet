@@ -67,14 +67,12 @@ export const orderApi = {
     return axiosClient.get('/api/orders', { params });
   },
 
-  /**
-   * Sinh mã VietQR Napas247 động
-   * Endpoint: GET /api/files/vietqr?amount={amount}&content={content}
-   */
-  generateVietQR(amount: number, content: string): Promise<VietQrResponse> {
-    return axiosClient.get('/api/files/vietqr', {
-      params: { amount, content },
-    });
+  generateVietQR(orderId: number): Promise<VietQrResponse> {
+    return axiosClient.get(`/api/orders/${orderId}/vietqr`);
+  },
+
+  generateTimePurchaseVietQR(purchaseId: number): Promise<VietQrResponse> {
+    return axiosClient.get(`/api/time-purchases/${purchaseId}/vietqr`);
   },
 
   /**

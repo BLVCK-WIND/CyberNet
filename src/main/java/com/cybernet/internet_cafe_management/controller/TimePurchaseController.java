@@ -42,8 +42,13 @@ public class TimePurchaseController {
     @Operation(summary = "Tạo yêu cầu nạp giờ", description = "Tạo giao dịch nạp giờ chơi cho tài khoản khách hàng. Trạng thái khởi tạo PENDING_PAYMENT.")
     @PostMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
-    public ResponseEntity<TimePurchaseResponse> createTimePurchase(@Valid @RequestBody CreateTimePurchaseRequest request) {
-        TimePurchaseResponse response = timePurchaseService.createTimePurchase(request);
+    public ResponseEntity<TimePurchaseResponse> createTimePurchase(
+            @Valid @RequestBody CreateTimePurchaseRequest request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
+            Authentication authentication) {
+        Account staff = accountRepository.findByPhone(authentication.getName())
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông tin nhân viên từ phiên đăng nhập!"));
+        TimePurchaseResponse response = timePurchaseService.createTimePurchase(request, staff.getId(), idempotencyKey);
         return new ResponseEntity<>(response, HttpStatus.CREATED);
     }
 

@@ -16,11 +16,11 @@ export const computerApi = {
     }
     return content;
   },
-  async getAllComputers(): Promise<PageResponse<ComputerResponse>> {
-    const first = await computerApi.getComputers({ page: 0, size: 100, sort: 'id,asc' });
+  async getAllComputers(signal?: AbortSignal): Promise<PageResponse<ComputerResponse>> {
+    const first = await computerApi.getComputers({ page: 0, size: 100, sort: 'id,asc' }, signal);
     const content = [...first.content];
     for (let page = 1; page < first.totalPages; page++) {
-      const next = await computerApi.getComputers({ page, size: 100, sort: 'id,asc' });
+      const next = await computerApi.getComputers({ page, size: 100, sort: 'id,asc' }, signal);
       content.push(...next.content);
     }
     return { ...first, content };
@@ -29,8 +29,8 @@ export const computerApi = {
    * Lấy danh sách máy trạm có hỗ trợ lọc theo status, zone, keyword
    * Endpoint: GET /api/computers
    */
-  getComputers(params: GetComputersParams = {}): Promise<PageResponse<ComputerResponse>> {
-    return axiosClient.get('/api/computers', { params });
+  getComputers(params: GetComputersParams = {}, signal?: AbortSignal): Promise<PageResponse<ComputerResponse>> {
+    return axiosClient.get('/api/computers', { params, signal });
   },
 
   /**

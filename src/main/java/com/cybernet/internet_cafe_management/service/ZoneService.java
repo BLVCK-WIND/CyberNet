@@ -13,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -31,12 +32,7 @@ public class ZoneService {
      */
     @Transactional(readOnly = true)
     public List<ZoneResponse> getAllZones() {
-        return zoneRepository.findAllByOrderByCreatedAtAsc().stream()
-                .map(zone -> {
-                    long count = computerRepository.countComputersByZoneCode(zone.getCode());
-                    return ZoneResponse.fromEntity(zone, count);
-                })
-                .collect(Collectors.toList());
+        return withComputerCounts(zoneRepository.findAllByOrderByCreatedAtAsc());
     }
 
     /**
@@ -44,12 +40,16 @@ public class ZoneService {
      */
     @Transactional(readOnly = true)
     public List<ZoneResponse> getActiveZones() {
-        return zoneRepository.findByActiveTrueOrderByCreatedAtAsc().stream()
-                .map(zone -> {
-                    long count = computerRepository.countComputersByZoneCode(zone.getCode());
-                    return ZoneResponse.fromEntity(zone, count);
-                })
-                .collect(Collectors.toList());
+        return withComputerCounts(zoneRepository.findByActiveTrueOrderByCreatedAtAsc());
+    }
+
+    private List<ZoneResponse> withComputerCounts(List<Zone> zones) {
+        Map<String, Long> counts = computerRepository.countComputersByZone().stream()
+                .collect(Collectors.toMap(ComputerRepository.ZoneCount::getZoneCode,
+                        ComputerRepository.ZoneCount::getComputerCount));
+        return zones.stream()
+                .map(zone -> ZoneResponse.fromEntity(zone, counts.getOrDefault(zone.getCode(), 0L)))
+                .toList();
     }
 
     /**

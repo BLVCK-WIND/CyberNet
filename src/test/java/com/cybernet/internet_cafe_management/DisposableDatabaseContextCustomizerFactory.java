@@ -5,7 +5,6 @@ import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.event.ContextClosedEvent;
 import org.springframework.core.env.MapPropertySource;
 import java.util.*;
-import java.nio.file.*;
 import java.sql.*;
 
 /** Each legacy Spring test class gets its own migrated database by default. */
@@ -17,15 +16,11 @@ public class DisposableDatabaseContextCustomizerFactory implements ContextCustom
     private record IsolatedContext(String testClass) implements ContextCustomizer {
         @Override public void customizeContext(ConfigurableApplicationContext context, MergedContextConfiguration merged) {
             try {
-                Properties properties = new Properties();
-                try (var reader = Files.newBufferedReader(Path.of("src/main/resources/application-dev.properties"))) { properties.load(reader); }
-                var match = java.util.regex.Pattern.compile("(jdbc:mysql://[^/]+/)[^?]*(.*)").matcher(properties.getProperty("spring.datasource.url"));
-                if (!match.matches()) throw new IllegalStateException("Expected local MySQL JDBC settings");
+                var settings = DisposableMySqlSettings.load();
                 String schema = "cybernet_suite_" + UUID.randomUUID().toString().replace("-", "");
-                String server = match.group(1) + match.group(2);
-                String url = match.group(1) + schema + match.group(2);
-                String user = properties.getProperty("spring.datasource.username"), password = properties.getProperty("spring.datasource.password");
-                if (!schema.matches("cybernet_suite_[a-f0-9]{32}")) throw new IllegalStateException("Invalid isolated schema");
+                String server = settings.serverUrl();
+                String url = settings.schemaUrl(schema);
+                String user = settings.user(), password = settings.password();
                 try (var connection = DriverManager.getConnection(server, user, password); var statement = connection.createStatement()) {
                     statement.execute("CREATE DATABASE " + schema + " CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci");
                 }

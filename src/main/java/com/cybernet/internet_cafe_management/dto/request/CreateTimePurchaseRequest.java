@@ -1,6 +1,7 @@
 package com.cybernet.internet_cafe_management.dto.request;
 
 import com.cybernet.internet_cafe_management.entity.TimePurchase.PaymentMethod;
+import jakarta.validation.constraints.Digits;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
@@ -24,6 +25,7 @@ public class CreateTimePurchaseRequest {
     // Số tiền khách phải thanh toán (VD: 10000.00)
     @NotNull(message = "Số tiền thanh toán không được để trống")
     @Positive(message = "Số tiền thanh toán phải lớn hơn 0")
+    @Digits(integer = 8, fraction = 2, message = "Số tiền tối đa có 8 chữ số nguyên và 2 chữ số thập phân")
     private BigDecimal amount;
 
     // Hình thức thanh toán: QR hoặc CASH

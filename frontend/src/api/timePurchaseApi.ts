@@ -10,8 +10,8 @@ export const timePurchaseApi = {
    * Tạo phiếu nạp giờ chơi cho khách
    * Endpoint: POST /api/time-purchases
    */
-  createTimePurchase(data: CreateTimePurchaseRequest): Promise<TimePurchaseResponse> {
-    return axiosClient.post('/api/time-purchases', data);
+  createTimePurchase(data: CreateTimePurchaseRequest, idempotencyKey: string): Promise<TimePurchaseResponse> {
+    return axiosClient.post('/api/time-purchases', data, { headers: { 'Idempotency-Key': idempotencyKey } });
   },
 
   /**

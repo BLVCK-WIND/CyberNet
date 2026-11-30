@@ -43,6 +43,15 @@ export const useAuthStore = create<AuthState>((set, get) => {
         isAuthenticated: false,
       });
     });
+    window.addEventListener('auth:refreshed', () => {
+      const user = storage.getUser();
+      set({
+        user,
+        accessToken: storage.getAccessToken(),
+        refreshToken: storage.getRefreshToken(),
+        role: user?.role ?? null,
+      });
+    });
   }
 
   return {
@@ -135,7 +144,22 @@ export const useAuthStore = create<AuthState>((set, get) => {
     },
 
     logout: async () => {
-      const { refreshToken } = get();
+      const startingToken = storage.getRefreshToken();
+      const tokenOrRotation = startingToken ? authApi.refreshTokenForLogout(startingToken) : null;
+      const refreshToken = (typeof tokenOrRotation === 'string' ? tokenOrRotation : await tokenOrRotation) ?? startingToken;
+      const currentToken = storage.getRefreshToken();
+      if (currentToken === startingToken || currentToken === refreshToken) {
+        storage.clearAuth();
+        set({
+          user: null,
+          accessToken: null,
+          refreshToken: null,
+          sessionId: null,
+          computerCode: null,
+          role: null,
+          isAuthenticated: false,
+        });
+      }
       if (refreshToken) {
         try {
           await authApi.logout({ refreshToken });
@@ -143,16 +167,6 @@ export const useAuthStore = create<AuthState>((set, get) => {
           // Bỏ qua lỗi logout do server đã idempotent 204
         }
       }
-
-      storage.clearAuth();
-      set({
-        user: null,
-        accessToken: null,
-        refreshToken: null,
-        sessionId: null,
-        role: null,
-        isAuthenticated: false,
-      });
     },
   };
 });

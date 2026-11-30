@@ -1,0 +1,24 @@
+import { lazy } from 'react';
+
+export const CustomerLoginPage = lazy(() => import('@/features/customer/pages/CustomerLoginPage').then((module) => ({ default: module.CustomerLoginPage })));
+export const CustomerDashboardPage = lazy(() => import('@/features/customer/pages/CustomerDashboardPage').then((module) => ({ default: module.CustomerDashboardPage })));
+export const CustomerMenuPage = lazy(() => import('@/features/customer/pages/CustomerMenuPage').then((module) => ({ default: module.CustomerMenuPage })));
+export const CustomerOrderHistoryPage = lazy(() => import('@/features/customer/pages/CustomerOrderHistoryPage').then((module) => ({ default: module.CustomerOrderHistoryPage })));
+export const CustomerLayout = lazy(() => import('@/components/layout/CustomerLayout').then((module) => ({ default: module.CustomerLayout })));
+export const StaffLayout = lazy(() => import('@/components/layout/StaffLayout').then((module) => ({ default: module.StaffLayout })));
+export const AdminLayout = lazy(() => import('@/components/layout/AdminLayout').then((module) => ({ default: module.AdminLayout })));
+export const AdminDashboardPage = lazy(() => import('@/features/admin/pages/AdminDashboardPage').then((module) => ({ default: module.AdminDashboardPage })));
+export const ZoneManagerPage = lazy(() => import('@/features/admin/pages/ZoneManagerPage').then((module) => ({ default: module.ZoneManagerPage })));
+export const ManageComputersPage = lazy(() => import('@/features/admin/pages/ManageComputersPage').then((module) => ({ default: module.ManageComputersPage })));
+export const ManageItemsPage = lazy(() => import('@/features/admin/pages/ManageItemsPage').then((module) => ({ default: module.ManageItemsPage })));
+export const ManageAccountsPage = lazy(() => import('@/features/admin/pages/ManageAccountsPage').then((module) => ({ default: module.ManageAccountsPage })));
+export const RevenueReportsPage = lazy(() => import('@/features/admin/pages/RevenueReportsPage').then((module) => ({ default: module.RevenueReportsPage })));
+export const ComputerUsageReportPage = lazy(() => import('@/features/admin/pages/ComputerUsageReportPage').then((module) => ({ default: module.ComputerUsageReportPage })));
+export const StaffLoginPage = lazy(() => import('@/features/staff/pages/StaffLoginPage').then((module) => ({ default: module.StaffLoginPage })));
+export const StaffDashboardPage = lazy(() => import('@/features/staff/pages/StaffDashboardPage').then((module) => ({ default: module.StaffDashboardPage })));
+export const FloorMapPage = lazy(() => import('@/features/staff/pages/FloorMapPage').then((module) => ({ default: module.FloorMapPage })));
+export const StaffOrderQueuePage = lazy(() => import('@/features/staff/pages/StaffOrderQueuePage').then((module) => ({ default: module.StaffOrderQueuePage })));
+export const SellTimePage = lazy(() => import('@/features/staff/pages/SellTimePage').then((module) => ({ default: module.SellTimePage })));
+export const SessionManagerPage = lazy(() => import('@/features/staff/pages/SessionManagerPage').then((module) => ({ default: module.SessionManagerPage })));
+export const AccountManagerPage = lazy(() => import('@/features/staff/pages/AccountManagerPage').then((module) => ({ default: module.AccountManagerPage })));
+export const NotFoundPage = lazy(() => import('@/pages/NotFoundPage').then((module) => ({ default: module.NotFoundPage })));

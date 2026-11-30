@@ -7,6 +7,8 @@ import com.cybernet.internet_cafe_management.dto.request.TransferComputerRequest
 import com.cybernet.internet_cafe_management.dto.response.OrderResponse;
 import com.cybernet.internet_cafe_management.dto.response.SessionResponse;
 import com.cybernet.internet_cafe_management.entity.*;
+import com.cybernet.internet_cafe_management.exception.DomainException;
+import com.cybernet.internet_cafe_management.exception.ErrorCode;
 import com.cybernet.internet_cafe_management.repository.*;
 import com.cybernet.internet_cafe_management.scheduler.SessionScheduler;
 import com.cybernet.internet_cafe_management.service.OrderService;
@@ -152,10 +154,8 @@ public class Phase2IntegrationTest {
         // BƯỚC 2: TEST TRANH CHẤP MÁY (PESSIMISTIC LOCK)
         // ==========================================
         // Cố tình login lại vào máy TEST-PC-01 đang bận -> Phải bị từ chối ngay lập tức
-        IllegalStateException lockEx = assertThrows(IllegalStateException.class, () -> {
-            sessionService.loginAndStartSession(loginReq);
-        });
-        assertTrue(lockEx.getMessage().contains("hiện không khả dụng") || lockEx.getMessage().contains("đang có phiên chơi"));
+        DomainException lockEx = assertThrows(DomainException.class, () -> sessionService.loginAndStartSession(loginReq));
+        assertEquals(ErrorCode.ACTIVE_SESSION_EXISTS, lockEx.getErrorCode());
 
         // ==========================================
         // BƯỚC 3: UC-7 TẠO ĐƠN TRỰC TIẾP TẠI QUẦY (DIRECT ORDER)

@@ -7,6 +7,50 @@
 - Báo cáo tách khoản tiền mặt điều chỉnh và cho chủ quán xem ghi chú gốc. Đơn đã nhận `20.000đ` qua VietQR rồi trả khách `20.000đ` bằng tiền mặt vẫn ghi `+20.000đ` chuyển khoản và `−20.000đ` tiền mặt. Thực thu ròng của đơn là `0đ`.
 - Khi sửa khoản đã lưu, giữ ghi chú gốc và ghi khoản bù có lý do, gắn với ghi chú nhập sai. Ví dụ, đã ghi trừ `20.000đ` trong khi thực chi `10.000đ` thì ghi bù `+10.000đ`. Khoản bù sửa số liệu của lần ghi trước.
 
+### 25/11/2026 — Chốt cách giả lập thanh toán trong Demo 1
+
+- Người dùng đồng ý demo thanh toán theo từng phiếu nạp giờ. Kênh giả lập tạo một yêu cầu riêng cho mỗi phiếu và cung cấp kết quả nhận tiền, trạng thái tra cứu và xác nhận đã đóng yêu cầu để kiểm thử quy tắc 10 phút hiện QR và 2 phút kiểm tra.
+- Demo 1 có hai kết quả cuối. Giao dịch đúng số tiền và khớp định danh phiếu thì xác nhận thanh toán và cộng giờ một lần. Hết 12 phút, kênh xác nhận yêu cầu đã đóng và chưa nhận tiền thì tự hủy phiếu. Khi chưa xác minh được, phiếu ở trạng thái tạm thời **Đang kiểm tra giao dịch**.
+- Phạm vi demo tập trung vào thanh toán QR theo phiếu và tự hủy khi chưa có giao dịch. Gộp khoản chuyển bù, xử lý tiền dư và gắn khoản ngoài luồng chưa khớp phiếu để lại cho phần đối soát sau. CyberNet vẫn kiểm tra số tiền và định danh phiếu trước khi cộng giờ.
+- Chọn nhà cung cấp sau khi hoàn tất đặc tả. Kênh thật cần kiểm soát khoản thanh toán theo đúng số tiền và định danh phiếu, cho tra trạng thái và xác nhận đã đóng yêu cầu. Kiểm tra khả năng khóa ô số tiền và nội dung trên ứng dụng ngân hàng khi nghiệm thu tích hợp.
+
+Thông báo trên màn hình QR đã được duyệt.
+
+> Vui lòng giữ nguyên số tiền và nội dung chuyển khoản trên mã QR. Giao dịch sai thông tin sẽ không được tự động xác nhận. Nếu tài khoản đã bị trừ tiền, vui lòng liên hệ quầy để kiểm tra trước khi thanh toán lại.
+
+### 23/11/2026 — Chốt quy tắc hết hạn QR cho Demo 1
+
+- Hiện QR trong 10 phút. Khi hết 10 phút, ẩn mã và chuyển phiếu sang **Đang kiểm tra giao dịch**. Hai phút tiếp theo là khoảng đệm để khách đang thao tác trong ứng dụng ngân hàng hoàn tất thanh toán. Ví dụ, phiếu tạo lúc 17:58, QR ẩn lúc 18:08 và khoảng đệm kết thúc lúc 18:10.
+- Xác nhận ngay khi kiểm chứng được khoản tiền hợp lệ trong thời hạn. Dùng thời điểm giao dịch do kênh ghi nhận để xử lý thông báo đến muộn. Nhân viên có thể xác nhận tay khi đã đối chiếu trực tiếp tiền thực nhận với phiếu. Xác nhận tay và tự động chỉ cộng giờ một lần.
+- Hết khoảng đệm, tự hủy khi kênh xác nhận yêu cầu thanh toán đã đóng và chưa nhận tiền. Nếu kết quả còn chưa rõ, giữ **Đang kiểm tra giao dịch** và tra lại. Khoản tiền phát hiện sau khi đơn đã hủy hợp lệ được đưa vào **Cần đối soát**.
+- Demo 1 nhắc khách dùng QR của đơn hiện tại và chờ xác nhận trước khi thanh toán lại. Kiểm thử riêng việc mở lại ảnh QR cũ nằm ngoài phạm vi demo. Khi chọn kênh tích hợp, cần xác minh thời hạn đến hết khoảng đệm, dữ liệu thời điểm giao dịch và cách kênh xác nhận đã đóng yêu cầu.
+- Rà soát lại phạm vi đối soát: giữ cả ca giao dịch sai số tiền và tiền thực nhận chưa gắn được phiếu. Hành vi khi quét QR tùy ứng dụng và kênh thanh toán. CyberNet chỉ tạo mục **Cần đối soát** khi có căn cứ tiền thực sự đã về. Cách nhận các khoản chưa khớp còn phụ thuộc dữ liệu của kênh sẽ chọn.
+- Các lỗi V1 đã tái hiện vẫn còn mở. Giữ danh sách sửa và nghiệm thu V1 bên cạnh kế hoạch V2. [Kết quả rà soát V1](backend-suite-verification.md#rà-soát-tình-huống-lỗi--17112026)
+
+### 19/11/2026 — Thảo luận V2 về thanh toán, hết hàng và bàn giao két
+
+**Nghiệp vụ đã thống nhất**
+
+- Chỉ hủy đơn khi chưa thanh toán và chưa phát sinh giao dịch. Sau khi nhận tiền, nhân viên mở đơn gốc và ghi điều chỉnh theo dòng món. Lưu lý do, người thao tác, thời điểm, giá gốc, giá trị sau điều chỉnh và chênh lệch. Ví dụ, đổi mì cay 15.000đ sang gà rán 20.000đ tạo chênh lệch +5.000đ. Hoàn toàn bộ tiền món mì ghi giá trị sau điều chỉnh 0đ và chênh lệch −15.000đ. Với đơn hỗn hợp, giữ phần giờ đã cộng và điều chỉnh phần món liên quan.
+- Nhân viên có thể đánh dấu món hết hàng và gửi báo cáo gấp có lý do. Người báo lấy từ tài khoản đang đăng nhập. Admin xử lý báo cáo. Bổ sung ngày 23/11/2026, nhân viên hoặc admin đều được bật **Còn hàng** để mở bán lại khi món đã sẵn sàng. Quầy và menu khách dùng cùng trạng thái món.
+- Người dùng muốn kiểm và bàn giao tiền khi đổi ca bằng quy trình gọn. Ví dụ, nhân viên đếm tiền, bọc lại, ghi tên người lập, nhãn ca và số tiền rồi báo trên hệ thống. Lịch làm và liên kết chấm công để sau.
+
+**Đề xuất cần chốt trong đặc tả**
+
+- VietQR tự xác nhận trước với phiếu nạp giờ. Tách trạng thái thanh toán khỏi tiến độ phục vụ. Chốt cách xử lý khi khách đã báo chuyển, thông báo đến trùng hoặc tiền về sau khi hủy. Phần đối soát ghi nhận khoản thu thêm hoặc hoàn theo thời điểm và phương thức thực tế.
+- Phiếu kiểm két có thể dùng nhãn ca và các mốc bàn giao, kèm số dự kiến, số đếm, số tiền đóng túi và tiền lẻ giữ lại. Admin có thể lần từ khoản chênh lệch đến đơn gốc hoặc khoản chi như mua bóng đèn. Cần chốt ai nhận túi, ai xác nhận chênh lệch, cách chuyển số dư đầu kỳ và quy tắc tổng hợp qua nửa đêm.
+
+Các ý tưởng V2 khác đã bàn gồm lịch sử mặc định hôm nay và hôm qua kèm khiếu nại, hiển thị phiếu nạp đầu hiện có trong giao dịch ngày, in QR dán bàn, danh mục menu và AI hỗ trợ khách. Phạm vi và thứ tự của các mục này còn chờ thảo luận.
+
+**Thứ tự demo sơ bộ**
+
+1. Xác nhận thanh toán và xử lý đơn. Thử VietQR trên phiếu nạp giờ, rồi đối chiếu luồng đơn món và đơn hỗn hợp.
+2. Điều chỉnh đơn đã thanh toán. Demo đổi món thu thêm +5.000đ và hoàn tiền một dòng món −15.000đ.
+3. Báo hết hàng và mở bán lại. Demo nhân viên gửi báo cáo gấp, admin xử lý và menu khách đồng bộ.
+4. Kiểm két và bàn giao. Demo một phiếu từ lúc nhân viên đếm tiền đến lúc admin xác nhận, xem chênh lệch và truy được khoản thu, hoàn, chi.
+
+> **DỪNG TRƯỚC KHI VIẾT CODE.** Khi bắt đầu từng demo, cùng duyệt tác nhân, quyền thao tác, luồng chính, ngoại lệ và tiêu chí nghiệm thu. Chỉ triển khai phần đó sau khi hai bên thống nhất phương án. Buổi tiếp theo bắt đầu từ bản sơ bộ này và chọn demo để bàn chi tiết.
+
 ### 17/11/2026 — Chạy thử tại quầy và rà soát tình huống lỗi
 
 - Mở lại backend và MySQL qua Docker Compose sau khi khởi động lại Windows, chạy frontend Vite Preview và đăng nhập vào sơ đồ quầy. `.env` vẫn được dùng làm cấu hình, còn volume MySQL giữ dữ liệu giữa các lần chạy.

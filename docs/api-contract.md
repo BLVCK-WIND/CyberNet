@@ -1119,6 +1119,12 @@ sequenceDiagram
 ### 🎯 Phân Hệ 4: Bán Giờ Chơi Tại Quầy (`/api/time-purchases`)
 
 #### 4.1. Tạo Phiếu Nạp Giờ
+
+POS gửi header `Idempotency-Key` là UUID cho mỗi lần bán. POST trả `201` và phiếu đã lưu. Khi gửi lại cùng khóa của cùng nhân viên với cùng `accountId`, `minutes`, `amount` và `paymentMethod`, API trả lại cùng ID với trạng thái hiện tại. Khác nội dung trả `409 CONFLICT`. Hai nhân viên có phạm vi khóa riêng. Client cũ có thể tiếp tục tạo phiếu khi bỏ qua header.
+
+Nếu mất phản hồi khi tạo phiếu, giữ nguyên khóa và nội dung rồi gọi lại POST. Nếu mất phản hồi ở bước xác nhận, đọc lại phiếu qua `GET /api/time-purchases/{id}`. Khi server trả `CONFIRMED`, dùng phiếu đã xác nhận để hiển thị biên lai. Chỉ tạo khóa mới cho một lần bán khác.
+
+Trên POS, đóng cửa sổ VietQR vẫn cho phép tiếp tục cùng phiếu. Nút “Để sau” đưa phiếu vào lịch sử đang chờ và cho phép bắt đầu lần bán khác. Nút “Mã QR” trong lịch sử mở lại mã của phiếu đã lưu.
 - **Sử dụng tại:** `MS-2.9` (Sell Time POS).
 - **Quyền hạn:** `STAFF`, `ADMIN`
 - **Request:**
@@ -1157,6 +1163,8 @@ sequenceDiagram
 ---
 
 #### 4.2. Thu Ngân Xác Nhận Nạp Giờ
+
+Phản hồi xác nhận và chi tiết phiếu có thể trả thêm `appliedSessionId`, `appliedPricePerHour` và `appliedMachineMinutes`. Chúng ghi lại phiên, đơn giá và số phút chơi được gia hạn tại lúc duyệt. Khi khách đang nghỉ, số phút chuẩn được cộng vào tài khoản, `appliedMachineMinutes` bằng `0` và hai trường còn lại là `null`. Phiếu tạo trước migration có thể để trống cả ba trường.
 - **Sử dụng tại:** `MS-2.9` (Confirm Nạp Giờ).
 - **Quyền hạn:** `STAFF`, `ADMIN`
 - **Request:**
@@ -1649,30 +1657,36 @@ sequenceDiagram
   }
 ]
 ```
-  `totalSessions` đếm lượt mở phiên trong khoảng ngày đã chọn. `totalMinutesUsed` cộng phần thời lượng giao với khoảng đó, kể cả phiên mở trước ngày đầu. API trả cả máy có 0 lượt và 0 phút để tỷ lệ sử dụng tính trên toàn bộ danh mục máy.
+  `totalSessions` đếm lượt mở phiên ở máy ban đầu trong khoảng ngày đã chọn. `totalMinutesUsed` cộng phần thời lượng từng đoạn sử dụng máy giao với khoảng đó, kể cả phiên mở trước ngày đầu. API trả cả máy có 0 lượt và 0 phút để tỷ lệ sử dụng tính trên toàn bộ danh mục máy. Các lần chuyển trước V16 được quy về máy cuối đã ghi trong dữ liệu cũ.
 
   *(Tỷ lệ sử dụng và tổng số giờ được tính trên Frontend: `totalHours = (totalUsageMinutes / 60).toFixed(1)`, `utilizationRate = totalUsageMinutes / (days * 24 * 60) * 100`).*
 
 ---
 
-### 🎯 Phân Hệ 9: Tiện Ích VietQR & Upload Tệp (`/api/files`)
+### 🎯 Phân Hệ 9: VietQR và tải ảnh
 
 #### 9.1. Sinh Mã VietQR Napas247 Động
-- **Sử dụng tại:** `MS-1.6` (Thanh toán QR khách), `MS-2.9` (Nạp giờ QR quầy).
-- **Quyền hạn:** `Public (permitAll)`
-- **Request:**
-  - Method: `GET`
-  - URL: `/api/files/vietqr?amount=60000&content=ORDER-CYBERNET-352`
-- **Response Ví dụ Thực Tế (200 OK):**
+
+- `GET /api/orders/{id}/vietqr` cho đơn QR ở trạng thái `PENDING_PAYMENT`. Nhân viên, quản trị viên và khách sở hữu đơn được truy cập.
+- `GET /api/time-purchases/{id}/vietqr` cho phiếu nạp QR ở trạng thái `PENDING_PAYMENT`. Nhân viên và quản trị viên được truy cập.
+- Backend lấy số tiền từ giao dịch đã lưu, lấy tài khoản nhận tiền từ cấu hình và sinh nội dung `ORDER CYBERNET <id>` hoặc `NAP GIO <id>`. Nhân viên đối soát tiền về và xác nhận theo luồng hiện có.
+- Phản hồi `409 CONFLICT` khi giao dịch không còn chờ thanh toán bằng QR và `503 PAYMENT_UNAVAILABLE` nếu chưa cấu hình tài khoản nhận tiền.
+
+`200 OK` với dữ liệu minh họa:
+
 ```json
 {
-  "qrUrl": "https://img.vietqr.io/image/MBBank-0901111111-compact2.png?amount=60000&addInfo=ORDER-CYBERNET-352",
+  "qrUrl": "https://img.vietqr.io/image/TESTBANK-STAGING001-compact2.svg?amount=60000&addInfo=ORDER%20CYBERNET%20352",
   "amount": "60000",
-  "content": "ORDER-CYBERNET-352",
-  "bankId": "MBBank",
-  "accountNo": "0901111111"
+  "content": "ORDER CYBERNET 352",
+  "bankId": "TESTBANK",
+  "accountNo": "STAGING001"
 }
 ```
+
+#### 9.2. Tải ảnh
+
+`POST /api/files/upload` cho STAFF và ADMIN. Backend đọc nội dung ảnh JPG, PNG, WebP hoặc GIF, giới hạn 5 MB và 16 megapixel, rồi tạo tên lưu theo định dạng đã nhận diện.
 
 ---
 
@@ -1681,6 +1695,6 @@ sequenceDiagram
 | STT | Vấn đề | Tình trạng hiện tại | Hành động đề xuất |
 | :---: | :--- | :--- | :--- |
 | 1 | **Số lượng máy tối đa cho Floor Map Polling** | Test kiểm thử với 10 máy chạy tốt ở chu kỳ 10s. | `[CẦN XÁC NHẬN]` Khi triển khai quán trên 80 máy, nếu tải mạng LAN cao thì cân nhắc nâng polling lên 15s hoặc kích hoạt STOMP WebSocket topic `/topic/computers`. |
-| 2 | **Thông tin tài khoản ngân hàng thụ hưởng VietQR** | Hiện đang cấu hình mẫu trong `application-dev.properties` (`MBBank`, STK `0901111111`). | `[CẦN XÁC NHẬN]` Chủ quán cần cung cấp số tài khoản và mã ngân hàng thực tế để cập nhật biến môi trường Production `vietqr.bank-code` và `vietqr.account-number`. |
+| 2 | **Tài khoản ngân hàng thụ hưởng VietQR** | Cấu hình qua `VIETQR_BANK_ID` và `VIETQR_ACCOUNT_NO`. | Xác nhận tài khoản, số tiền và nội dung giao dịch trong app ngân hàng trước khi chạy ca thật. |
 | 3 | **Cơ chế âm thanh thông báo đơn mới (MS-2.11)** | Trình duyệt hiện đại chặn âm thanh tự phát (Audio Autoplay Policy) nếu chưa có tương tác người dùng. | `[CẦN XÁC NHẬN]` Cần yêu cầu nhân viên click một nút bất kỳ khi vào ca làm việc để cấp quyền phát âm thanh ting ting trên trình duyệt. |
 | 4 | **Trạng thái WebSocket Real-time** | WebSocket đang TẮT cho MVP (`websocket.enabled=false`). Toàn bộ client dùng HTTP Polling. | `[QUAN TRỌNG]` WebSocket đang TẮT cho MVP. Trước khi bật phải làm Phương án B: giới hạn origin, JWT ở STOMP CONNECT, phân quyền subscribe theo role/phiên. Không bật lại nếu chưa làm bảo mật này! |

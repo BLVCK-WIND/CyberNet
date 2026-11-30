@@ -29,8 +29,19 @@ export const sessionApi = {
     page?: number;
     size?: number;
     sort?: string;
-  } = {}): Promise<PageResponse<SessionResponse>> {
-    return axiosClient.get('/api/sessions', { params });
+  } = {}, signal?: AbortSignal): Promise<PageResponse<SessionResponse>> {
+    return axiosClient.get('/api/sessions', { params, signal });
+  },
+
+  async getAllActiveSessions(signal?: AbortSignal): Promise<SessionResponse[]> {
+    const params = { status: 'ACTIVE', size: 100, sort: 'id,asc' };
+    const first = await sessionApi.getSessions({ ...params, page: 0 }, signal);
+    const sessions = [...first.content];
+    for (let page = 1; page < first.totalPages; page++) {
+      const next = await sessionApi.getSessions({ ...params, page }, signal);
+      sessions.push(...next.content);
+    }
+    return sessions;
   },
 
   /**

@@ -20,6 +20,12 @@ import java.util.stream.Collectors;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
+    @ExceptionHandler(DomainException.class)
+    public ResponseEntity<ErrorResponse> handleDomainException(DomainException ex) {
+        return ResponseEntity.status(ex.getStatus())
+                .body(new ErrorResponse(ex.getStatus().value(), ex.getErrorCode(), ex.getMessage()));
+    }
+
     @ExceptionHandler(AuthRoleChangedException.class)
     public ResponseEntity<ErrorResponse> handleAuthRoleChanged(AuthRoleChangedException ex) {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)

@@ -6,18 +6,23 @@ import com.cybernet.internet_cafe_management.dto.response.TimePurchaseResponse;
 import com.cybernet.internet_cafe_management.entity.Account;
 import com.cybernet.internet_cafe_management.entity.TimePurchase;
 import com.cybernet.internet_cafe_management.entity.TimePurchase.Status;
+import com.cybernet.internet_cafe_management.exception.DomainException;
+import com.cybernet.internet_cafe_management.exception.ErrorCode;
 import com.cybernet.internet_cafe_management.exception.ResourceNotFoundException;
 import com.cybernet.internet_cafe_management.repository.AccountRepository;
 import com.cybernet.internet_cafe_management.repository.TimePurchaseRepository;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 @Slf4j
 @Service
@@ -43,8 +48,8 @@ public class TimePurchaseService {
      * 1. Tạo yêu cầu mua giờ chơi mới (Trạng thái ban đầu luôn là PENDING_PAYMENT).
      * Được gọi khi khách quét QR chọn mua giờ trên điện thoại hoặc nhân viên tạo đơn tại quầy.
      */
-    @Transactional
-    public TimePurchaseResponse createTimePurchase(CreateTimePurchaseRequest request) {
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public TimePurchaseResponse createTimePurchase(CreateTimePurchaseRequest request, Long actorId, String idempotencyKey) {
         // Validate dữ liệu đầu vào cơ bản
         if (request.getMinutes() <= 0) {
             throw new IllegalArgumentException("Số phút nạp phải lớn hơn 0!");
@@ -56,9 +61,28 @@ public class TimePurchaseService {
             throw new IllegalArgumentException("Phương thức thanh toán không được để trống (chọn QR hoặc CASH)!");
         }
 
+        String key = normalizeIdempotencyKey(idempotencyKey);
+        if (key != null) {
+            // Serialize requests by cashier so a simultaneous retry reads the committed purchase.
+            Account actor = accountRepository.findByIdWithLock(actorId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy nhân viên tạo phiếu nạp giờ!"));
+            if (actor.getRole() == Account.Role.CUSTOMER) {
+                throw new DomainException(HttpStatus.FORBIDDEN, ErrorCode.FORBIDDEN,
+                        "Tài khoản khách hàng không được tạo phiếu nạp giờ tại quầy.");
+            }
+            var existing = timePurchaseRepository.findByIdempotencyActorIdAndIdempotencyKey(actorId, key);
+            if (existing.isPresent()) {
+                return replayPurchase(existing.get(), request);
+            }
+        }
+
         // Tìm tài khoản khách hàng được cộng giờ
         Account customer = accountRepository.findById(request.getAccountId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản khách hàng với ID = " + request.getAccountId()));
+        if (customer.getRole() != Account.Role.CUSTOMER) {
+            throw new DomainException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR,
+                    "Chỉ có thể nạp giờ cho tài khoản khách hàng.");
+        }
 
         // Chuyển đổi từ DTO sang Entity để chuẩn bị lưu vào Database
         TimePurchase timePurchase = new TimePurchase();
@@ -67,11 +91,38 @@ public class TimePurchaseService {
         timePurchase.setAmount(request.getAmount());
         timePurchase.setPaymentMethod(request.getPaymentMethod());
         timePurchase.setStatus(Status.PENDING_PAYMENT); // Mặc định là chờ thanh toán
+        if (key != null) {
+            timePurchase.setIdempotencyActorId(actorId);
+            timePurchase.setIdempotencyKey(key);
+        }
 
         TimePurchase saved = timePurchaseRepository.save(timePurchase);
         log.info("TimePurchase: Tạo yêu cầu nạp giờ [ID={}] cho tài khoản [{}], số phút: {}, số tiền: {} VND, phương thức: {}",
                 saved.getId(), customer.getPhone(), saved.getMinutes(), saved.getAmount(), saved.getPaymentMethod());
         return TimePurchaseResponse.fromEntity(saved);
+    }
+
+    private String normalizeIdempotencyKey(String header) {
+        if (header == null) return null;
+        try {
+            String uuid = UUID.fromString(header).toString();
+            if (uuid.equalsIgnoreCase(header)) return uuid;
+        } catch (IllegalArgumentException ignored) {
+            // Non-canonical UUID values get the same error response.
+        }
+        throw new DomainException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR,
+                "Idempotency-Key phải là một UUID hợp lệ.");
+    }
+
+    private TimePurchaseResponse replayPurchase(TimePurchase purchase, CreateTimePurchaseRequest request) {
+        if (!purchase.getAccount().getId().equals(request.getAccountId())
+                || purchase.getMinutes() != request.getMinutes()
+                || purchase.getAmount().compareTo(request.getAmount()) != 0
+                || purchase.getPaymentMethod() != request.getPaymentMethod()) {
+            throw new DomainException(HttpStatus.CONFLICT, ErrorCode.CONFLICT,
+                    "Mã giao dịch này đã được dùng cho một phiếu nạp khác.");
+        }
+        return TimePurchaseResponse.fromEntity(purchase);
     }
 
     /**
@@ -107,6 +158,9 @@ public class TimePurchaseService {
 
         var credit = sessionService.creditPurchasedMinutes(timePurchase.getAccount().getId(), timePurchase.getMinutes());
         Account customer = credit.account();
+        timePurchase.setAppliedMachineMinutes(credit.machineMinutes());
+        timePurchase.setAppliedSessionId(credit.sessionId());
+        timePurchase.setAppliedPricePerHour(credit.pricePerHour());
 
         // 3. Lưu giao dịch đã cập nhật
         TimePurchase updated = timePurchaseRepository.save(timePurchase);

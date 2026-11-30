@@ -60,7 +60,6 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/sessions/login").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/sessions/check/**").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/items/**").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/files/vietqr").permitAll()
                 .requestMatchers(
                     "/v3/api-docs/**",
                     "/swagger-ui/**",

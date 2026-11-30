@@ -3,6 +3,7 @@ package com.cybernet.internet_cafe_management.repository;
 import com.cybernet.internet_cafe_management.entity.TimePurchase;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -10,18 +11,27 @@ import org.springframework.stereotype.Repository;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 @Repository
 public interface TimePurchaseRepository extends JpaRepository<TimePurchase, Long> {
 
-    @org.springframework.data.jpa.repository.Query(value = "SELECT * FROM time_purchases WHERE id = :id FOR UPDATE", nativeQuery = true)
-    java.util.Optional<TimePurchase> findByIdWithLock(@org.springframework.data.repository.query.Param("id") Long id);
+    @Query(value = "SELECT * FROM time_purchases WHERE id = :id FOR UPDATE", nativeQuery = true)
+    Optional<TimePurchase> findByIdWithLock(@Param("id") Long id);
+
+    Optional<TimePurchase> findByIdempotencyActorIdAndIdempotencyKey(Long actorId, String key);
 
     // Phân trang danh sách giao dịch nạp giờ theo trạng thái
+    @EntityGraph(attributePaths = {"account", "confirmedByStaff"})
     Page<TimePurchase> findByStatus(TimePurchase.Status status, Pageable pageable);
 
     // Phân trang lịch sử nạp giờ của 1 tài khoản
+    @EntityGraph(attributePaths = {"account", "confirmedByStaff"})
     Page<TimePurchase> findByAccountId(Long accountId, Pageable pageable);
+
+    @Override
+    @EntityGraph(attributePaths = {"account", "confirmedByStaff"})
+    Page<TimePurchase> findAll(Pageable pageable);
 
     // Kiểm tra tài khoản đã từng có giao dịch nạp giờ nào chưa
     boolean existsByAccountId(Long accountId);

@@ -11,7 +11,6 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.*;
-import java.util.stream.Collectors;
 
 import static com.cybernet.internet_cafe_management.config.CafeTimeZoneInitializer.CAFE_ZONE;
 
@@ -194,72 +193,27 @@ public class ReportService {
      */
     public List<TopCustomerResponse> getTopSpendingCustomers(LocalDate fromDate, LocalDate toDate, int limit) {
         DateRange range = resolveDateRange(fromDate, toDate);
-        LocalDateTime fromTime = range.fromTime();
-        LocalDateTime toTime = range.toTime();
-
         int resolvedLimit = Math.max(1, Math.min(limit, 50));
-
-        // Map lưu accountId -> [Name, Phone, TotalSpent]
-        class SpendingInfo {
-            String name;
-            String phone;
-            BigDecimal spent = BigDecimal.ZERO;
-            SpendingInfo(String name, String phone) {
-                this.name = name;
-                this.phone = phone;
-            }
-        }
-        Map<Long, SpendingInfo> map = new HashMap<>();
-
-        // 1. Cộng tiền từ đơn Order
-        for (Object[] row : orderRepository.findSpendingByAccount(Order.Status.CONFIRMED, fromTime, toTime)) {
-            Long accId = ((Number) row[0]).longValue();
-            String name = (String) row[1];
-            String phone = (String) row[2];
-            BigDecimal spent = (BigDecimal) row[3];
-
-            SpendingInfo info = map.computeIfAbsent(accId, k -> new SpendingInfo(name, phone));
-            info.spent = info.spent.add(spent);
+        var ranks = accountRepository.findTopSpenders(range.fromTime(), range.toTime(), resolvedLimit);
+        if (ranks.isEmpty()) {
+            return List.of();
         }
 
-        // 2. Cộng tiền từ TimePurchase
-        for (Object[] row : timePurchaseRepository.findSpendingByAccount(TimePurchase.Status.CONFIRMED, fromTime, toTime)) {
-            Long accId = ((Number) row[0]).longValue();
-            String name = (String) row[1];
-            String phone = (String) row[2];
-            BigDecimal spent = (BigDecimal) row[3];
-
-            SpendingInfo info = map.computeIfAbsent(accId, k -> new SpendingInfo(name, phone));
-            info.spent = info.spent.add(spent);
-        }
-
-        // 3. Tính tổng phút chơi thực tế của các tài khoản
+        List<Long> ids = ranks.stream().map(AccountRepository.SpendingRank::getAccountId).toList();
         Map<Long, Long> gamingMinutesMap = new HashMap<>();
-        for (var row : sessionRepository.findCustomerUsage(fromTime, range.usageEnd())) {
+        for (var row : sessionRepository.findCustomerUsage(ids, range.fromTime(), range.usageEnd())) {
             gamingMinutesMap.put(row.getAccountId(), row.getTotalMinutesPlayed());
         }
 
-        // 4. Sắp xếp giảm dần theo tổng chi tiêu và lấy top N
-        return map.entrySet().stream()
-                .sorted((e1, e2) -> e2.getValue().spent.compareTo(e1.getValue().spent))
-                .limit(resolvedLimit)
-                .map(entry -> {
-                    Long accId = entry.getKey();
-                    SpendingInfo info = entry.getValue();
-                    int remainingMins = accountRepository.findById(accId)
-                            .map(Account::getRemainingMinutes)
-                            .orElse(0);
-
-                    return TopCustomerResponse.builder()
-                            .accountId(accId)
-                            .name(info.name)
-                            .phone(info.phone)
-                            .totalSpent(info.spent)
-                            .remainingMinutes(remainingMins)
-                            .totalMinutesPlayed(gamingMinutesMap.getOrDefault(accId, 0L))
-                            .build();
-                })
-                .collect(Collectors.toList());
+        return ranks.stream().map(rank -> TopCustomerResponse.builder()
+                        .accountId(rank.getAccountId())
+                        .name(rank.getName())
+                        .phone(rank.getPhone())
+                        .totalSpent(rank.getTotalSpent())
+                        .remainingMinutes(rank.getRemainingMinutes())
+                        .totalMinutesPlayed(gamingMinutesMap.getOrDefault(rank.getAccountId(), 0L))
+                        .build())
+                .toList();
     }
 
     /**

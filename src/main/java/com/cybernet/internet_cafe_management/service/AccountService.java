@@ -241,11 +241,8 @@ public class AccountService {
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy Account với id = " + id));
 
         // 1. Chặn xóa Quản trị viên duy nhất còn lại trong hệ thống
-        if (account.getRole() == Account.Role.ADMIN) {
-            long adminCount = accountRepository.countByRole(Account.Role.ADMIN);
-            if (adminCount <= 1) {
-                throw new IllegalArgumentException("Không thể xóa tài khoản Quản trị viên duy nhất còn lại trong hệ thống!");
-            }
+        if (isLastUsableAdmin(account)) {
+            throw new IllegalArgumentException("Không thể xóa tài khoản Quản trị viên duy nhất còn lại trong hệ thống!");
         }
 
         // 2. Chặn xóa tài khoản đang có phiên chơi ACTIVE trên máy trạm
@@ -287,11 +284,8 @@ public class AccountService {
             }
 
             // 2. Chặn hạ quyền Quản trị viên duy nhất còn lại
-            if (account.getRole() == Account.Role.ADMIN) {
-                long adminCount = accountRepository.countByRole(Account.Role.ADMIN);
-                if (adminCount <= 1) {
-                    throw new IllegalArgumentException("Hệ thống chỉ còn 1 Quản trị viên duy nhất, không thể hạ quyền tài khoản này!");
-                }
+            if (isLastUsableAdmin(account)) {
+                throw new IllegalArgumentException("Hệ thống chỉ còn 1 Quản trị viên duy nhất, không thể hạ quyền tài khoản này!");
             }
 
             account.setRole(requestedRole);
@@ -305,5 +299,11 @@ public class AccountService {
 
         Account saved = accountRepository.save(account);
         return AccountResponse.fromEntity(saved);
+    }
+
+    private boolean isLastUsableAdmin(Account account) {
+        return account.getRole() == Account.Role.ADMIN
+                && !Account.DISABLED_DEMO_PASSWORD_HASH.equals(account.getPasswordHash())
+                && accountRepository.countByRoleAndPasswordHashNot(Account.Role.ADMIN, Account.DISABLED_DEMO_PASSWORD_HASH) <= 1;
     }
 }

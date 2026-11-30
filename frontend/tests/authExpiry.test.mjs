@@ -41,11 +41,15 @@ async function authFixture(refresh) {
     storage[`remove${field}`] = () => values.delete(field);
   }
 
-  let logouts = 0;
+  const logouts = [];
+  let refreshTokenForLogout;
   const { useAuthStore } = await loadModule('../src/store/authStore.ts', context, {
     zustand: { create },
     '@/utils/storage': { storage },
-    '@/api/authApi': { authApi: { logout: async () => { logouts++; } } },
+    '@/api/authApi': { authApi: {
+      logout: async ({ refreshToken }) => { logouts.push(refreshToken); },
+      refreshTokenForLogout: (token) => refreshTokenForLogout(token),
+    } },
   });
   useAuthStore.getState().setStaffAuth({
     accessToken: 'old-access', refreshToken: 'old-refresh', account: { id: 5, role: 'STAFF' },
@@ -67,14 +71,14 @@ async function authFixture(refresh) {
     request: { use() {} },
     response: { use(_success, failure) { onFailure = failure; } },
   };
-  await loadModule('../src/api/axiosClient.ts', context, {
+  ({ refreshTokenForLogout } = await loadModule('../src/api/axiosClient.ts', context, {
     axios: { default: {
       create: () => client,
       isAxiosError: (error) => error.isAxiosError === true,
       post: (...args) => { refreshCalls++; return refresh(...args); },
     } },
     '@/utils/storage': { storage },
-  });
+  }));
 
   return {
     onFailure, values, warnings, useAuthStore,
@@ -82,7 +86,8 @@ async function authFixture(refresh) {
     cacheProtectedOrders: () => queryClient.setQueryData(protectedKey, ['current order']),
     refreshCalls: () => refreshCalls,
     retries: () => retries,
-    logouts: () => logouts,
+    logouts: () => logouts.length,
+    revokedTokens: () => logouts,
   };
 }
 
@@ -152,4 +157,33 @@ test('role change reported by the refresh endpoint also clears cache and shows r
   assert.equal(fixture.values.size, 0);
   assert.equal(fixture.hasProtectedCache(), false);
   assert.equal(fixture.warnings.length, 1);
+});
+
+test('logout revokes the rotated refresh token after an authenticated request has refreshed', async () => {
+  const fixture = await authFixture(async () => ({
+    data: { accessToken: 'rotated-access', refreshToken: 'rotated-refresh' },
+  }));
+
+  await fixture.onFailure(unauthorized('TOKEN_EXPIRED'));
+  assert.equal(fixture.useAuthStore.getState().refreshToken, 'rotated-refresh');
+
+  await fixture.useAuthStore.getState().logout();
+  assert.deepEqual(fixture.revokedTokens(), ['rotated-refresh']);
+  assert.equal(fixture.useAuthStore.getState().isAuthenticated, false);
+  assert.equal(fixture.values.size, 0);
+});
+
+test('logout waits for a refresh already in flight and revokes the issued token', async () => {
+  const pending = Promise.withResolvers();
+  const fixture = await authFixture(() => pending.promise);
+
+  const refresh = fixture.onFailure(unauthorized('TOKEN_EXPIRED'));
+  const logout = fixture.useAuthStore.getState().logout();
+  assert.equal(fixture.logouts(), 0);
+
+  pending.resolve({ data: { accessToken: 'rotated-access', refreshToken: 'rotated-refresh' } });
+  await Promise.all([refresh, logout]);
+  assert.deepEqual(fixture.revokedTokens(), ['rotated-refresh']);
+  assert.equal(fixture.useAuthStore.getState().isAuthenticated, false);
+  assert.equal(fixture.values.size, 0);
 });

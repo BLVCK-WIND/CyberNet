@@ -1,6 +1,7 @@
 package com.cybernet.internet_cafe_management.entity;
 
 import java.time.LocalDateTime;
+import java.math.BigDecimal;
 
 import jakarta.persistence.*;
 import lombok.Data;
@@ -37,6 +38,13 @@ public class Session {
     // Thời gian hết hạn - sau thời gian này thì session sẽ tự động kết thúc
     @Column(nullable = false)
     private LocalDateTime expiresAt;
+
+    // Null represents the first recorded machine interval, starting at startedAt.
+    private LocalDateTime computerSegmentStartedAt;
+
+    /** Purchased value that did not yet buy a whole minute at the current tariff. */
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal playtimeRemainder = BigDecimal.ZERO;
 
     @Column(precision = 10, scale = 2)
     private java.math.BigDecimal pricePerHourSnapshot;

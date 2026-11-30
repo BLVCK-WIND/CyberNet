@@ -78,10 +78,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       let vietQrData: VietQrResponse | null = null;
       if (paymentMethod === 'QR') {
         try {
-          vietQrData = await orderApi.generateVietQR(
-            order.totalAmount,
-            `ORDER-CYBERNET-${order.id}`
-          );
+          vietQrData = await orderApi.generateVietQR(order.id);
         } catch {
           message.warning('Không thể tạo mã VietQR tự động. Vui lòng thanh toán tại quầy!');
         }
