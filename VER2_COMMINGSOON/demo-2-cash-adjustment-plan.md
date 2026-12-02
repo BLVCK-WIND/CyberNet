@@ -12,6 +12,8 @@
 
 Ghi chú thuộc **đơn gốc đã thanh toán** và áp dụng cả đơn tiền mặt lẫn VietQR. Phạm vi đã duyệt là ghi nhận tiền mặt tại quầy. Quy trình đổi từng món, thu thêm qua QR, chuyển khoản hoàn tiền tự động, và duyệt yêu cầu hoàn là các nghiệp vụ riêng. Phiếu bàn giao két và quy tắc khóa sổ thuộc Demo 4.
 
+Ca đổi món dùng ghi chú trừ tiền mặt trên đơn cũ và đơn tiền mặt cho món mới. Hai dòng được đối chiếu chung để tổng tiền mặt ròng khớp chênh lệch quầy thực thu hoặc thực trả. [Luồng đổi món tại quầy](demo-3-order-replacement-flow.md)
+
 ## 2. Thao tác tại quầy
 
 1. Nhân viên mở đơn **Đã thanh toán** và bấm icon có nhãn **Ghi chú thu/chi tiền mặt**. Form cho biết mã đơn đang thao tác, số tiền và phương thức thanh toán gốc để đối chiếu.
