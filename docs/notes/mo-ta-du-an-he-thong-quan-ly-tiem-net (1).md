@@ -115,3 +115,41 @@ Sau khi hoàn thiện các chức năng cốt lõi ở trên, một số hướn
 ---
 
 *Tài liệu này mô tả ở mức tổng quan nghiệp vụ, không đi vào chi tiết kỹ thuật lập trình, nhằm mục đích giúp người đọc không chuyên vẫn hiểu được cách hệ thống hoạt động.*
+
+## 9. Tra cứu tài liệu và vị trí trong dự án
+
+### Nghiệp vụ V2 và tình huống bàn giao cho quán
+
+Các kế hoạch V2 dùng để chuẩn bị triển khai sau đợt sửa và refactor V1. Để xem phần nào đã chạy và đã nghiệm thu, mở mục tiến độ bên dưới.
+
+| Việc cần tìm | Tài liệu |
+|---|---|
+| **Nạp giờ qua VietQR** | Demo 1 gồm quét mã, xác nhận thanh toán, kiểm tra khi thông báo đến chậm và tự hủy sau khi xác minh chưa nhận tiền. [Kế hoạch Demo 1](../../VER2_COMMINGSOON/demo-1-vietqr-plan.md) |
+| **Hoàn tiền hoặc thu thêm trên đơn đã trả** | Demo 2 giải thích cách ghi khoản cộng hoặc trừ tiền mặt, sửa nhập nhầm và kiểm tra báo cáo. [Kế hoạch Demo 2](../../VER2_COMMINGSOON/demo-2-cash-adjustment-plan.md) |
+| **Báo hết hàng và mở bán lại** | Quy tắc nhân viên báo hết hàng kèm lý do, chủ quán tiếp nhận và nhân viên hoặc admin mở bán lại được lưu trong mục thảo luận V2. [Nhật ký quyết định](LOG.md) |
+| **Khách đã thanh toán muốn đổi món** | Demo 3 ghi luồng bếp, phục vụ và quầy, cách ghi hoàn trên đơn cũ và tạo đơn tiền mặt mới. [Đặc tả đổi món Demo 3](../../VER2_COMMINGSOON/demo-3-order-replacement-flow.md) |
+| **Hai nhân viên bàn giao tiền cuối ca** | Demo 4 ghi cách thu hộ khi đang đếm, giữ tiền lẻ, đóng túi, gửi phiếu, xử lý chênh lệch và sửa phiếu. [Kế hoạch Demo 4](../../VER2_COMMINGSOON/demo-4-cash-handover-plan.md) |
+
+Khi lập hồ sơ để in hoặc bàn giao, dùng phần tổng quan của tài liệu này và gom năm tình huống vào chương **Kịch bản bàn giao và nghiệm thu** của bản đặc tả nghiệp vụ V2. Vị trí dự kiến cho bản đặc tả tổng hợp là `docs/dac-ta-nghiep-vu-cybernet-v2.md`. Các tài liệu ở trên chứa nội dung tham chiếu hiện có.
+
+### Tiến độ, quyết định và quy trình làm việc
+
+| Việc cần tìm | Tài liệu |
+|---|---|
+| **Dự án đang ở đâu** | Nội dung đã triển khai, kết quả nghiệm thu và mục còn mở. [Tiến độ hiện tại](../context/STATUS.md) |
+| **Vì sao có thay đổi hoặc đã quyết định gì trong một phiên** | Lịch sử xử lý, lý do thay đổi và các quyết định nghiệp vụ. [Nhật ký phát triển](LOG.md) |
+| **Xem lại phạm vi và luồng ban đầu** | Vai trò, use case và thiết kế qua các giai đoạn. [Kế hoạch dự án ban đầu](PLAN.md) · [Kế hoạch frontend](frontend-plan.md) |
+| **Tiếp tục phát triển từ một phiên làm việc mới** | Quy trình duyệt, quy ước dự án và ghi chú bàn giao kỹ thuật. [Quy trình làm việc](../context/WORKFLOW.md) · [Quy ước dự án](../context/CONVENTIONS.md) · [Bàn giao frontend](frontend-handoff.md) |
+| **Tìm lại kiến thức đã rút ra** | Các bài học và ghi chú phục vụ học tập. [Bài học dự án](LESSONS.md) · [Kỹ thuật đã áp dụng](SKILL.md) · [Câu hỏi ôn tập](interviewX.md) |
+
+### Thiết kế kỹ thuật, triển khai và kiểm thử
+
+| Việc cần tìm | Tài liệu hoặc thư mục |
+|---|---|
+| **API và kết nối frontend với backend** | [Hợp đồng API chính](../api-contract.md) · [Độ bao phủ API frontend](fe-api-coverage.md) · [Yêu cầu HTTP mẫu](../api-test.http) · [Bản API trong ghi chú cũ](api-contract.md) |
+| **Cơ sở dữ liệu và nâng cấp dữ liệu** | [Cấu trúc dữ liệu](../context/SCHEMA_SKELETON.md) · [Migration Flyway](../../src/main/resources/db/migration) · [Kế hoạch nâng cấp và khôi phục](migration-rollout.md) · [Nhật ký diễn tập migration](migration-rehearsal.md) |
+| **Chạy và triển khai CyberNet** | [Hướng dẫn môi trường production, VietQR và ảnh món](production-payment-and-assets.md) · [Docker Compose](../../docker-compose.yml) · [Dockerfile](../../Dockerfile) · [Cấu hình mẫu](../../.env.example) |
+| **Tìm mã nguồn và hướng dẫn công cụ** | [Backend Java](../../src/main/java/com/cybernet/internet_cafe_management) · [Frontend React](../../frontend/src) · [Trợ giúp Spring Boot](HELP.md) · [README React/Vite](../../frontend/README.md) |
+| **Chọn ca cần chạy trước khi phát hành hoặc bàn giao** | [Hướng dẫn kiểm thử bắt buộc](../context/CRITICAL_TESTS.md) · [Test backend](../../src/test/java) · [Test frontend](../../frontend/tests) · [Script kiểm thử](../../scripts) · [GitHub Actions CI](../../.github/workflows/ci.yml) |
+| **Xem lỗi từng tái hiện và kết quả kiểm thử** | [Báo cáo rà soát V1](backend-suite-verification.md) · [Rà backend](audit-backend.md) · [Rà API khi chạy](audit-runtime.md) · [Rà phân quyền và giao dịch](ownership-billing-review.md) |
+| **Xem các lần kiểm thử thiết bị** | [Kiểm thử trình duyệt và điện thoại](browser-mobile-qa.md) · [Kiểm thử Android giả lập](emulator-qa.md) |
