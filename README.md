@@ -56,8 +56,8 @@ Các lệnh dưới đây dùng **PowerShell trên Windows**. Chuẩn bị Docke
 Clone repo và mở thư mục dự án.
 
 ```powershell
-git clone https://github.com/BLVCK-WIND/CyperNet.git
-Set-Location .\CyperNet
+git clone https://github.com/BLVCK-WIND/CyberNet.git
+Set-Location .\CyberNet
 ```
 
 Từ thư mục gốc, tạo `.env` từ mẫu rồi mở để điền cấu hình riêng cho máy.
