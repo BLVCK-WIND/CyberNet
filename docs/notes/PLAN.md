@@ -438,3 +438,11 @@ Huỷ đơn: Order.status = CANCELLED (chỉ huỷ được khi PENDING)
 
 > [!IMPORTANT]
 > Em đọc kỹ plan này — đặc biệt phần **"Tổng hợp nghiệp vụ đã thống nhất"** và **"Thiết kế Entity"**. Nếu có chỗ nào anh hiểu sai nghiệp vụ của em, hoặc em muốn thêm/bớt gì, nói anh biết trước khi mình bắt tay vào Phase 0 nhé.
+
+## Video demo khi hoàn thiện hồ sơ bàn giao
+
+Bổ sung ngày 04/12/2026 để lưu bước cuối khi chuẩn bị hồ sơ dự án và CV.
+
+- [ ] Quay video **1–2 phút** trên bản CyberNet chạy cục bộ với dữ liệu mẫu. Bắt đầu ở sơ đồ quầy, chọn một hội viên, mở máy, nạp thêm giờ bằng tiền mặt, kết thúc phiên và cho thấy trạng thái máy cùng số dư sau khi xử lý.
+- [ ] Đăng video ở nơi có liên kết xem, chẳng hạn YouTube. Kiểm tra liên kết bằng cửa sổ chưa đăng nhập rồi thêm mục **Xem video demo** ở gần đầu [README](../../README.md). Dùng cùng liên kết trên CV khi video đã sẵn sàng.
+- [ ] Cân nhắc **demo online** sau khi sửa V1 và CI ổn định, nếu cần cho người xem tự thao tác trong trình duyệt. Dùng một môi trường riêng với tài khoản và dữ liệu mẫu.
