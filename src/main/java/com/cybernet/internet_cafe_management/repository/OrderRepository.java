@@ -6,6 +6,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
@@ -16,6 +17,36 @@ import java.util.List;
 
 @Repository
 public interface OrderRepository extends JpaRepository<Order, Long>, JpaSpecificationExecutor<Order> {
+
+    interface CheckoutRequest {
+        String getRequestFingerprint();
+        Long getOrderId();
+    }
+
+    // The upsert takes an exclusive lock for this actor and key until the transaction ends.
+    @Modifying
+    @Query(value = """
+            INSERT INTO order_checkout_requests (actor_id, idempotency_key, request_fingerprint)
+            VALUES (:actorId, :key, :fingerprint)
+            ON DUPLICATE KEY UPDATE request_fingerprint = order_checkout_requests.request_fingerprint
+            """, nativeQuery = true)
+    void claimCheckoutRequest(@Param("actorId") Long actorId, @Param("key") String key,
+                              @Param("fingerprint") String fingerprint);
+
+    @Query(value = """
+            SELECT request_fingerprint AS requestFingerprint, order_id AS orderId
+            FROM order_checkout_requests
+            WHERE actor_id = :actorId AND idempotency_key = :key
+            """, nativeQuery = true)
+    CheckoutRequest findCheckoutRequest(@Param("actorId") Long actorId, @Param("key") String key);
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+            UPDATE order_checkout_requests SET order_id = :orderId
+            WHERE actor_id = :actorId AND idempotency_key = :key AND order_id IS NULL
+            """, nativeQuery = true)
+    int attachCheckoutOrder(@Param("actorId") Long actorId, @Param("key") String key,
+                            @Param("orderId") Long orderId);
 
     interface QueueTotals {
         Status getStatus();

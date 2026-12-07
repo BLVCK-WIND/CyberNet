@@ -31,8 +31,8 @@ export const orderApi = {
    * Tạo đơn đặt món / dịch vụ mới
    * Endpoint: POST /api/orders
    */
-  createOrder(data: CreateOrderRequest): Promise<OrderResponse> {
-    return axiosClient.post('/api/orders', data);
+  createOrder(data: CreateOrderRequest, idempotencyKey: string): Promise<OrderResponse> {
+    return axiosClient.post('/api/orders', data, { headers: { 'Idempotency-Key': idempotencyKey } });
   },
 
   /**

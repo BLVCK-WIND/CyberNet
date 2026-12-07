@@ -60,9 +60,10 @@ public class OrderController {
     @PreAuthorize("hasAnyRole('ADMIN', 'STAFF', 'CUSTOMER')")
     public ResponseEntity<OrderResponse> createOrder(
             @Valid @RequestBody CreateOrderRequest request,
+            @RequestHeader(name = "Idempotency-Key", required = false) String idempotencyKey,
             Authentication authentication) {
         String currentUserPhone = (authentication != null) ? authentication.getName() : null;
-        OrderResponse response = orderService.createOrder(request, currentUserPhone);
+        OrderResponse response = orderService.createOrder(request, currentUserPhone, idempotencyKey);
         return new ResponseEntity<>(response, HttpStatus.CREATED);
     }
 
