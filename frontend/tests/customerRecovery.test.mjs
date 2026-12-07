@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { webcrypto } from 'node:crypto';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -41,6 +42,11 @@ function hooks() {
       const index = cursor++;
       if (!(index in states)) states[index] = initial;
       return [states[index], (value) => { states[index] = value; }];
+    },
+    useRef(initial) {
+      const index = cursor++;
+      if (!(index in states)) states[index] = { current: initial };
+      return states[index];
     },
     render(component, props) {
       cursor = 0;
@@ -209,11 +215,39 @@ test('a failed page route renders recovery controls and can request a reload', a
   assert.equal(reloads, 1);
 });
 
-async function cartFixture(createOrder, generateVietQR, findOrders = () => []) {
+function checkoutWindow() {
+  const entries = new Map();
+  return Object.assign(new EventTarget(), {
+    sessionStorage: {
+      getItem: (key) => entries.get(key) ?? null,
+      setItem: (key, value) => entries.set(key, value),
+      removeItem: (key) => entries.delete(key),
+    },
+  });
+}
+
+async function cartFixture(createOrder, generateVietQR, findOrders = () => [], options = {}) {
   const react = hooks();
   const { App, messages } = noticeLog();
   const successes = [];
-  const contents = [{ item: { id: 3, name: 'Món thử', price: 20000 }, quantity: 1 }];
+  const contents = options.contents ?? [{ item: { id: 3, name: 'Món thử', price: 20000 }, quantity: 1 }];
+  const cart = {
+    items: contents, paymentMethod: options.paymentMethod ?? 'QR',
+    getTotalAmount: () => 20000, getTotalCount: () => contents.length,
+    updateQuantity() {}, removeItem() {}, setPaymentMethod() {}, clearCart() { contents.length = 0; },
+    setIsOpen(open) { cart.isOpen = open; },
+  };
+  const auth = {
+    user: { id: options.accountId ?? 42 },
+    sessionId: options.sessionId ?? null,
+    computerCode: options.computerCode ?? 'PC-DEMO',
+  };
+  const useAuthStore = Object.assign((selector) => selector(auth), { getState: () => auth });
+  const useCartStore = Object.assign(() => cart, { getState: () => cart });
+  const window = options.window ?? checkoutWindow();
+  const checkout = await load('../src/features/customer/hooks/usePendingCheckout.ts', {
+    react: { useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
+  }, { window, crypto: webcrypto, Event });
   const { orderApi } = await load('../src/api/orderApi.ts', {
     './axiosClient': { axiosClient: {
       post(path, body, options) {
@@ -229,27 +263,36 @@ async function cartFixture(createOrder, generateVietQR, findOrders = () => []) {
     } },
   });
   const { CartDrawer } = await load('../src/features/customer/components/CartDrawer.tsx', {
-    react: { default: React, useState: react.useState },
+    react: { default: React, useState: react.useState, useRef: react.useRef },
     'react/jsx-runtime': jsxRuntime,
     antd: { Drawer: 'test-drawer', Button: 'test-checkout', Divider: 'hr', App },
     'lucide-react': icons('ShoppingBag Trash2 Plus Minus Coins QrCode ArrowRight UtensilsCrossed'),
-    '@/store/cartStore': { useCartStore: () => ({
-      items: contents, paymentMethod: 'QR', getTotalAmount: () => 20000, getTotalCount: () => contents.length,
-      updateQuantity() {}, removeItem() {}, setPaymentMethod() {}, clearCart() { contents.length = 0; },
-    }) },
-    '@/store/authStore': { useAuthStore: () => ({ sessionId: null, computerCode: 'PC-DEMO' }) },
+    '@/store/cartStore': { useCartStore },
+    '@/store/authStore': { useAuthStore },
     '@/api/orderApi': { orderApi },
+    '../hooks/usePendingCheckout': checkout,
+  });
+  const { FloatingCartButton } = await load('../src/features/customer/components/FloatingCartButton.tsx', {
+    react: { default: React },
+    'react/jsx-runtime': jsxRuntime,
+    antd: { Badge: 'test-badge' },
+    'lucide-react': icons('ShoppingBag'),
+    '@/store/cartStore': { useCartStore },
+    '@/store/authStore': { useAuthStore },
+    '../hooks/usePendingCheckout': checkout,
   });
   let closes = 0;
   const render = () => react.render(CartDrawer, {
     isOpen: true, onClose: () => { closes++; }, onOrderSuccess: (order, qr) => successes.push({ order, qr }),
   });
-  return { contents, messages, successes, get closes() { return closes; },
-    checkout: () => elementWith(render(), (node) => node.type === 'test-checkout').props };
+  return { contents, cart, messages, successes, FloatingCartButton, get closes() { return closes; },
+    checkout: () => elementWith(render(), (node) => node.type === 'test-checkout' && node.props.type === 'primary').props,
+    editRejected: () => elementWith(render(), (node) => node.type === 'test-checkout' && node.props.children === 'Sửa giỏ hàng').props,
+  };
 }
 
 test('checkout keeps an already-created QR order when the VietQR link API is unavailable', async () => {
-  const order = { id: 17, status: 'PENDING_PAYMENT' };
+  const order = { id: 17, status: 'PENDING_PAYMENT', paymentMethod: 'QR' };
   const app = await cartFixture(async () => order, async (id) => {
     assert.equal(id, order.id);
     throw { status: 503, errorCode: 'PAYMENT_UNAVAILABLE' };
@@ -269,7 +312,7 @@ test('retrying customer checkout after a lost create response does not create a 
     assert.equal(request.items[0].itemId, 3);
     const key = new AxiosHeaders(options?.headers).get('Idempotency-Key');
     if (key && byKey.has(key)) return byKey.get(key);
-    const order = { id: committed.length + 1, status: 'PENDING_PAYMENT' };
+    const order = { id: committed.length + 1, status: 'PENDING_PAYMENT', paymentMethod: request.paymentMethod };
     committed.push(order);
     if (key) byKey.set(key, order);
     if (committed.length === 1) throw { status: 0, errorCode: 'NETWORK_ERROR', message: 'Response lost after save' };
@@ -283,4 +326,110 @@ test('retrying customer checkout after a lost create response does not create a 
 
   await app.checkout().onClick();
   assert.equal(committed.length, 1, 'A user retry should reconcile the existing order');
+});
+
+test('checkout restores the original request and key after reload only for the same account', async () => {
+  const window = checkoutWindow();
+  const requests = [];
+  const order = { id: 18, paymentMethod: 'CASH', status: 'PENDING_PAYMENT' };
+  const createOrder = async (request, options) => {
+    requests.push({
+      request: JSON.parse(JSON.stringify(request)),
+      key: new AxiosHeaders(options?.headers).get('Idempotency-Key'),
+    });
+    if (requests.length === 1) throw { status: 503, message: 'Lost after the server saved the order' };
+    return order;
+  };
+  const generateQR = () => assert.fail('A cash order cannot open VietQR');
+  const before = await cartFixture(createOrder, generateQR, undefined, {
+    window, sessionId: 15, paymentMethod: 'CASH',
+  });
+  await before.checkout().onClick();
+  assert.match(requests[0].key, /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/);
+
+  const otherAccount = await cartFixture(createOrder, generateQR, undefined, { window, accountId: 99, contents: [] });
+  assert.equal(otherAccount.FloatingCartButton(), null);
+
+  const reloaded = await cartFixture(createOrder, generateQR, undefined, {
+    window, sessionId: 20, computerCode: 'PC-NEXT', contents: [],
+  });
+  const openPending = elementWith(reloaded.FloatingCartButton(), (node) => node.type === 'button');
+  assert.equal(openPending.props['aria-label'], 'Mở lượt đặt đang chờ');
+  openPending.props.onClick();
+  assert.equal(reloaded.cart.isOpen, true);
+  assert.equal(reloaded.checkout().disabled, false);
+  await reloaded.checkout().onClick();
+
+  assert.deepEqual(requests, [requests[0], requests[0]]);
+  assert.deepEqual(requests[1].request, {
+    sessionId: 15, computerCode: 'PC-DEMO', paymentMethod: 'CASH', items: [{ itemId: 3, quantity: 1 }],
+  });
+  assert.deepEqual(reloaded.successes, [{ order, qr: null }]);
+  assert.equal(reloaded.FloatingCartButton(), null);
+});
+
+test('checkout reconciles a confirmed QR order and keeps edits for a new checkout', async () => {
+  const requests = [];
+  const confirmed = { id: 19, paymentMethod: 'QR', status: 'CONFIRMED' };
+  const newOrder = { id: 20, paymentMethod: 'CASH', status: 'PENDING_PAYMENT' };
+  const app = await cartFixture(async (request, options) => {
+    requests.push({
+      request: JSON.parse(JSON.stringify(request)),
+      key: new AxiosHeaders(options?.headers).get('Idempotency-Key'),
+    });
+    if (requests.length === 1) throw { status: 0, errorCode: 'NETWORK_ERROR' };
+    return requests.length === 2 ? confirmed : newOrder;
+  }, () => assert.fail('Only an order still payable by QR can open VietQR'));
+  await app.checkout().onClick();
+
+  app.contents[0].quantity = 2;
+  app.cart.paymentMethod = 'CASH';
+  await app.checkout().onClick();
+  assert.deepEqual(requests[1], requests[0]);
+  assert.equal(app.contents[0].quantity, 2);
+  assert.deepEqual(app.successes, [{ order: confirmed, qr: null }]);
+
+  await app.checkout().onClick();
+  assert.notEqual(requests[2].key, requests[0].key);
+  assert.deepEqual(requests[2].request, {
+    computerCode: 'PC-DEMO', paymentMethod: 'CASH', items: [{ itemId: 3, quantity: 2 }],
+  });
+  assert.deepEqual(app.successes[1], { order: newOrder, qr: null });
+  assert.equal(app.contents.length, 0);
+});
+
+test('checkout retries a rejected request with the same key until the customer chooses to edit', async () => {
+  const sent = [];
+  const order = { id: 21, paymentMethod: 'CASH', status: 'PENDING_PAYMENT' };
+  const createOrder = async (request, options) => {
+    sent.push({
+      key: new AxiosHeaders(options?.headers).get('Idempotency-Key'),
+      quantity: request.items[0].quantity,
+    });
+    if (sent.length === 1 || sent.length === 3) throw { status: 400, errorCode: 'ORDER_OUT_OF_STOCK' };
+    if (sent.length === 2) throw { status: 503, message: 'Response lost during retry' };
+    return order;
+  };
+  const generateQR = () => assert.fail('A cash order cannot open VietQR');
+  const options = { window: checkoutWindow(), paymentMethod: 'CASH' };
+  const initial = await cartFixture(createOrder, generateQR, undefined, options);
+  await initial.checkout().onClick();
+
+  const app = await cartFixture(createOrder, generateQR, undefined, options);
+  assert.equal(app.contents[0].quantity, 1);
+  assert.equal(app.editRejected().disabled, false);
+
+  await app.checkout().onClick();
+  assert.deepEqual(sent[1], sent[0]);
+  assert.throws(() => app.editRejected(), /Required control is missing/);
+
+  await app.checkout().onClick();
+  assert.deepEqual(sent[2], sent[0]);
+  app.editRejected().onClick();
+  app.contents[0].quantity = 2;
+  await app.checkout().onClick();
+  assert.equal(sent.length, 4);
+  assert.notEqual(sent[3].key, sent[0].key);
+  assert.equal(sent[3].quantity, 2);
+  assert.deepEqual(app.successes, [{ order, qr: null }]);
 });

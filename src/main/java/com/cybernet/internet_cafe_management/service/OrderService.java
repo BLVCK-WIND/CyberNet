@@ -8,6 +8,8 @@ import com.cybernet.internet_cafe_management.dto.response.PageResponse;
 import com.cybernet.internet_cafe_management.entity.*;
 import com.cybernet.internet_cafe_management.entity.Order.PaymentMethod;
 import com.cybernet.internet_cafe_management.entity.Order.Status;
+import com.cybernet.internet_cafe_management.exception.DomainException;
+import com.cybernet.internet_cafe_management.exception.ErrorCode;
 import com.cybernet.internet_cafe_management.exception.ResourceNotFoundException;
 import com.cybernet.internet_cafe_management.repository.AccountRepository;
 import com.cybernet.internet_cafe_management.repository.ComputerRepository;
@@ -21,14 +23,22 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -71,11 +81,16 @@ public class OrderService {
      */
     @Transactional
     public OrderResponse createOrder(CreateOrderRequest request) {
-        return createOrder(request, null);
+        return createOrder(request, null, null);
     }
 
     @Transactional
     public OrderResponse createOrder(CreateOrderRequest request, String currentUserPhone) {
+        return createOrder(request, currentUserPhone, null);
+    }
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public OrderResponse createOrder(CreateOrderRequest request, String currentUserPhone, String idempotencyKey) {
         // Validate giỏ hàng
         if (request.getItems() == null || request.getItems().isEmpty()) {
             throw new IllegalArgumentException("Giỏ hàng không được để trống!");
@@ -84,6 +99,79 @@ public class OrderService {
             throw new IllegalArgumentException("Vui lòng chọn phương thức thanh toán (QR hoặc CASH)!");
         }
 
+        String key = normalizeIdempotencyKey(idempotencyKey);
+        if (key == null) {
+            return createNewOrder(request, currentUserPhone);
+        }
+
+        Long actorId = accountRepository.findAccountIdByPhone(currentUserPhone)
+                .orElseThrow(() -> new AccessDeniedException("Cần tài khoản đăng nhập để gửi lại yêu cầu đặt món."));
+        String fingerprint = checkoutFingerprint(request);
+        orderRepository.claimCheckoutRequest(actorId, key, fingerprint);
+        var checkout = orderRepository.findCheckoutRequest(actorId, key);
+        if (checkout.getOrderId() != null) {
+            // Replay must not resolve the current session or reprice the saved cart.
+            Order order = orderRepository.fetchDetailsByIds(List.of(checkout.getOrderId())).stream().findFirst()
+                    .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy đơn hàng đã lưu!"));
+            Account owner = order.getAccount() != null ? order.getAccount()
+                    : order.getSession() == null ? null : order.getSession().getAccount();
+            // The claim can wait for another request, so read the role after acquiring it.
+            Account.Role currentRole = accountRepository.findRoleByIdAndPhone(actorId, currentUserPhone)
+                    .orElseThrow(() -> new AccessDeniedException("Cần tài khoản đăng nhập để gửi lại yêu cầu đặt món."));
+            CustomerOwnership.requireOwner(actorId, currentRole, owner);
+            if (!checkout.getRequestFingerprint().equals(fingerprint)) {
+                throw new DomainException(HttpStatus.CONFLICT, ErrorCode.CONFLICT,
+                        "Mã yêu cầu này đã được dùng cho một lượt đặt món khác.");
+            }
+            return OrderResponse.fromEntity(order);
+        }
+
+        OrderResponse created = createNewOrder(request, currentUserPhone);
+        if (orderRepository.attachCheckoutOrder(actorId, key, created.getId()) != 1) {
+            throw new DomainException(HttpStatus.INTERNAL_SERVER_ERROR, ErrorCode.INTERNAL_ERROR,
+                    "Không thể lưu mã yêu cầu đặt món. Vui lòng thử lại.");
+        }
+        return created;
+    }
+
+    private static String normalizeIdempotencyKey(String header) {
+        if (header == null) return null;
+        try {
+            String uuid = UUID.fromString(header).toString();
+            if (uuid.equalsIgnoreCase(header)) return uuid;
+        } catch (IllegalArgumentException ignored) {
+            // Use one validation response for malformed and non-canonical UUID values.
+        }
+        throw new DomainException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR,
+                "Idempotency-Key phải là một UUID hợp lệ.");
+    }
+
+    private static String checkoutFingerprint(CreateOrderRequest request) {
+        StringBuilder payload = new StringBuilder();
+        if (request.getSessionId() != null) {
+            payload.append("session:").append(request.getSessionId());
+        } else {
+            String computerCode = request.getComputerCode();
+            if (computerCode == null || computerCode.isBlank()) {
+                throw new IllegalArgumentException("Vui lòng cung cấp mã phiên chơi (sessionId) hoặc mã máy trạm (computerCode)!");
+            }
+            String code = computerCode.trim();
+            payload.append("computer:").append(code.length()).append(':').append(code);
+        }
+        payload.append('|').append(request.getPaymentMethod().name());
+        for (CreateOrderItemRequest line : request.getItems()) {
+            payload.append('|').append(line.getItemId()).append(':').append(line.getQuantity());
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(payload.toString().getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException error) {
+            throw new IllegalStateException("SHA-256 is unavailable", error);
+        }
+    }
+
+    private OrderResponse createNewOrder(CreateOrderRequest request, String currentUserPhone) {
         // 1. Xác định Session, Computer và Account
         Session session = null;
         Computer computer = null;

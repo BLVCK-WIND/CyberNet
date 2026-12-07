@@ -1,5 +1,15 @@
 # 📒 Nhật ký học tập & phát triển — Dự án CyberNet
 
+### 06/12/2026 — V1 thử lại lượt đặt món sau khi mất phản hồi
+
+- `POST /api/orders` nhận `Idempotency-Key` là UUID. Khi gửi lại đúng lượt đặt, API kiểm tra quyền hiện tại rồi trả cùng mã và trạng thái của đơn đã lưu. Một lượt đặt mới dùng khóa mới, kể cả khi giỏ giống hệt.
+- Flyway V17 tạo bảng `order_checkout_requests`. MySQL khóa theo người gửi và UUID trong lúc ghi đơn. Nếu giao dịch hoàn tác, cả đơn và khóa đều được hoàn tác. Lần gửi lại vẫn dùng được UUID cũ.
+- Giỏ hàng lưu UUID và nội dung đã gửi theo tài khoản trong `sessionStorage` để thử lại sau gián đoạn hoặc tải lại cùng tab. Nếu API đã từ chối lượt đặt, khách có thể thử lại lượt cũ hoặc chọn **Sửa giỏ hàng** để gửi lượt mới. Màn hình chỉ mở VietQR khi đơn trả về là đơn QR đang `PENDING_PAYMENT`.
+- Kiểm thử HTTP trên hai image với MySQL 8.0.46 thử riêng. Trước sửa, hai POST cùng khóa tạo đơn `1` và `2`, lịch sử có hai dòng. Sau sửa, hai POST trả cùng mã và lịch sử có một dòng. Tổng lượt kiểm tra HTTP tăng từ 10/12 lên 11/12. Ca còn lỗi là duyệt phiếu POS trả `401` khi DB gián đoạn.
+- Bộ Maven chọn lọc đạt 38/38, gồm sáu ca mới, kiểm thử POS và phục hồi schema. Ca gửi đồng thời xác nhận một đơn với 10.000 đồng doanh thu, cộng 60 phút chuẩn và kéo dài phiên đúng 60 phút ở máy giá 10.000 đồng một giờ. Ca hoàn tác xác nhận cả đơn và khóa biến mất trước khi gửi lại cùng UUID thành công.
+- Maven `verify` trên MySQL 8.0.46 tăng từ 212/218 lên 218/224 và giữ cùng sáu ca lỗi. Các ca này gồm ba mã lỗi HTTP, số tiền VietQR lẻ, báo cáo món sau đổi tên và lịch sử máy sau chuyển máy.
+- Frontend tăng từ 62/65 lên 66/68 khi chạy Node với `--test-concurrency=1`, với 5/5 ca checkout trên bản sửa. Build đạt ở cả hai bản và lint cùng ghi 22 cảnh báo, 0 lỗi. Hai lỗi còn lại là refresh gặp `503` và thiếu Clipboard API. Ca tải lại trang dùng mô phỏng trong Node.
+
 ### 30/11/2026 — Quy tắc ghi chú thu/chi tiền mặt trong Demo 2
 
 - Demo 2 tập trung vào nút **Ghi chú thu/chi tiền mặt** trên đơn đã thanh toán. Nhân viên nhập lý do và một khoản tiền mặt quầy đã thu hoặc chi. Backend chỉ lưu khi có lý do và đúng một số tiền dương. Hệ thống ghi mã đơn, người thao tác và thời điểm.

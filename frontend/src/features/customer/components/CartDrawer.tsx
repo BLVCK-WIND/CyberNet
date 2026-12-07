@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Drawer, Button, App, Divider } from 'antd';
 import {
   ShoppingBag,
@@ -13,14 +13,34 @@ import {
 import { useCartStore } from '@/store/cartStore';
 import { useAuthStore } from '@/store/authStore';
 import { orderApi } from '@/api/orderApi';
-import type { OrderResponse, VietQrResponse } from '@/types/order';
+import type { CreateOrderRequest, OrderResponse, VietQrResponse } from '@/types/order';
 import type { ErrorResponse } from '@/types/auth';
+import {
+  beginCheckout,
+  finishCheckout,
+  getPendingCheckout,
+  rejectCheckout,
+  usePendingCheckout,
+} from '../hooks/usePendingCheckout';
 
 interface CartDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onOrderSuccess: (order: OrderResponse, vietQr: VietQrResponse | null) => void;
 }
+
+function currentCheckoutRequest(): CreateOrderRequest {
+  const { sessionId, computerCode } = useAuthStore.getState();
+  const { items, paymentMethod } = useCartStore.getState();
+  return {
+    sessionId: sessionId ?? undefined,
+    computerCode: computerCode ?? undefined,
+    paymentMethod,
+    items: items.map(({ item, quantity }) => ({ itemId: item.id, quantity })),
+  };
+}
+
+const rejectedCheckoutStatuses = [400, 403, 404, 409];
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   isOpen,
@@ -39,8 +59,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     getTotalCount,
   } = useCartStore();
 
-  const { sessionId, computerCode } = useAuthStore();
+  const accountId = useAuthStore((state) => state.user?.id);
+  const pendingCheckout = usePendingCheckout(accountId);
   const [submitting, setSubmitting] = useState(false);
+  const sending = useRef(false);
 
   const totalAmount = getTotalAmount();
   const totalCount = getTotalCount();
@@ -51,32 +73,34 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   }).format(totalAmount);
 
   const handleCheckout = async () => {
-    if (items.length === 0) {
+    if (sending.current) return;
+    if (accountId == null || useAuthStore.getState().user?.id !== accountId) {
+      message.error('Vui lòng đăng nhập lại để đặt món!');
+      return;
+    }
+
+    let attempt = getPendingCheckout(accountId);
+    const request = attempt?.request ?? currentCheckoutRequest();
+    if (request.items.length === 0) {
       message.warning('Giỏ hàng của bạn đang trống!');
       return;
     }
 
-    if (!sessionId && !computerCode) {
+    if (!request.sessionId && !request.computerCode) {
       message.error('Vui lòng quét lại mã QR tại bàn để xác định vị trí máy trạm!');
       return;
     }
 
+    sending.current = true;
     setSubmitting(true);
     try {
-      // 1. Gửi request tạo đơn hàng (hỗ trợ cả máy có phiên và máy trống gọi tại bàn)
-      const order = await orderApi.createOrder({
-        sessionId: sessionId ?? undefined,
-        computerCode: computerCode ?? undefined,
-        paymentMethod,
-        items: items.map((i) => ({
-          itemId: i.item.id,
-          quantity: i.quantity,
-        })),
-      });
+      attempt = beginCheckout(accountId, request);
+      const order = await orderApi.createOrder(attempt.request, attempt.key);
+      finishCheckout(accountId, attempt.key);
+      if (useAuthStore.getState().user?.id !== accountId) return;
 
-      // 2. Nếu thanh toán VietQR, tạo mã QR động ngay lập tức
       let vietQrData: VietQrResponse | null = null;
-      if (paymentMethod === 'QR') {
+      if (order.paymentMethod === 'QR' && order.status === 'PENDING_PAYMENT') {
         try {
           vietQrData = await orderApi.generateVietQR(order.id);
         } catch {
@@ -84,12 +108,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         }
       }
 
-      // 3. Dọn sạch giỏ hàng & kích hoạt callback
-      clearCart();
+      if (useAuthStore.getState().user?.id !== accountId) return;
+      // Keep edits the customer made after sending the original request.
+      if (JSON.stringify(currentCheckoutRequest()) === JSON.stringify(attempt.request)) {
+        clearCart();
+      }
       onClose();
       onOrderSuccess(order, vietQrData);
     } catch (err: unknown) {
       const error = err as ErrorResponse;
+      if (attempt && rejectedCheckoutStatuses.includes(error?.status)) {
+        rejectCheckout(accountId, attempt.key);
+      }
+      if (useAuthStore.getState().user?.id !== accountId) return;
       if (error?.errorCode === 'ORDER_OUT_OF_STOCK') {
         message.error(error.message || 'Một số món trong giỏ hàng hiện đã hết hàng!');
       } else if (error?.errorCode === 'SESSION_NOT_ACTIVE') {
@@ -98,9 +129,30 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         message.error(error?.message || 'Tạo đơn đặt món thất bại. Vui lòng thử lại!');
       }
     } finally {
+      sending.current = false;
       setSubmitting(false);
     }
   };
+
+  const handleEditRejectedCheckout = () => {
+    if (sending.current || accountId == null || useAuthStore.getState().user?.id !== accountId) return;
+    const attempt = getPendingCheckout(accountId);
+    if (attempt?.rejected && attempt.key === pendingCheckout?.key) finishCheckout(accountId, attempt.key);
+  };
+
+  const checkoutAction = (
+    <Button
+      type="primary"
+      size="large"
+      loading={submitting}
+      disabled={submitting}
+      onClick={handleCheckout}
+      className="w-full h-12 text-sm font-bold bg-gold hover:bg-gold-light active:bg-gold-dark text-midnight rounded-xl border-0 shadow-lg shadow-gold/20 flex items-center justify-center gap-2"
+    >
+      <span>{pendingCheckout ? 'THỬ LẠI LƯỢT ĐẶT' : 'XÁC NHẬN ĐẶT MÓN'}</span>
+      <ArrowRight className="w-4 h-4 text-midnight" />
+    </Button>
+  );
 
   return (
     <Drawer
@@ -146,7 +198,29 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         },
       }}
       footer={
-        items.length > 0 ? (
+        pendingCheckout ? (
+          <div className="space-y-3.5">
+            <div className="space-y-1 text-sm text-sand" role="status">
+              <p>
+                {pendingCheckout.rejected ? 'Lượt đặt bị từ chối tại ' : 'Lượt đặt đang chờ tại '}
+                {pendingCheckout.request.computerCode ?? `phiên #${pendingCheckout.request.sessionId}`}
+                {' · '}{pendingCheckout.request.items.reduce((count, item) => count + item.quantity, 0)} món
+                {' · '}{pendingCheckout.request.paymentMethod === 'QR' ? 'VietQR' : 'Tiền mặt'}
+              </p>
+              <p className="text-mist">
+                {pendingCheckout.rejected
+                  ? 'Bạn có thể thử lại lượt này hoặc sửa giỏ để gửi lượt mới.'
+                  : 'Hãy thử lại lượt này trước khi gửi giỏ hiện tại.'}
+              </p>
+            </div>
+            {checkoutAction}
+            {pendingCheckout.rejected && (
+              <Button className="w-full" disabled={submitting} onClick={handleEditRejectedCheckout}>
+                Sửa giỏ hàng
+              </Button>
+            )}
+          </div>
+        ) : items.length > 0 ? (
           <div className="space-y-3.5">
             {/* Payment Method Selector */}
             <div>
@@ -194,23 +268,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </span>
             </div>
 
-            {/* Checkout CTA Button */}
-            <Button
-              type="primary"
-              size="large"
-              loading={submitting}
-              disabled={submitting || items.length === 0}
-              onClick={handleCheckout}
-              className="w-full h-12 text-sm font-bold bg-gold hover:bg-gold-light active:bg-gold-dark text-midnight rounded-xl border-0 shadow-lg shadow-gold/20 flex items-center justify-center gap-2"
-            >
-              <span>XÁC NHẬN ĐẶT MÓN</span>
-              <ArrowRight className="w-4 h-4 text-midnight" />
-            </Button>
+            {checkoutAction}
           </div>
         ) : null
       }
     >
-      {items.length === 0 ? (
+      {items.length === 0 && !pendingCheckout ? (
         <div className="h-full flex flex-col items-center justify-center text-center py-16">
           <div className="w-16 h-16 rounded-full bg-slate/50 text-mist flex items-center justify-center mb-3 border border-mist/20">
             <UtensilsCrossed className="w-7 h-7" />

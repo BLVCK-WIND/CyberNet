@@ -6,8 +6,12 @@ import org.springframework.security.access.AccessDeniedException;
 public final class CustomerOwnership {
     private CustomerOwnership() {}
     public static void requireOwner(Account caller, Account owner) {
-        if (caller == null || (caller.getRole() == Account.Role.CUSTOMER &&
-                (owner == null || !caller.getId().equals(owner.getId())))) {
+        requireOwner(caller == null ? null : caller.getId(), caller == null ? null : caller.getRole(), owner);
+    }
+
+    static void requireOwner(Long callerId, Account.Role callerRole, Account owner) {
+        if (callerRole == null || (callerRole == Account.Role.CUSTOMER &&
+                (owner == null || !callerId.equals(owner.getId())))) {
             throw new AccessDeniedException("You can only access your own orders and gaming session.");
         }
     }

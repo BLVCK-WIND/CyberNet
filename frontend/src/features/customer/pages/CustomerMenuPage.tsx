@@ -28,7 +28,7 @@ import { useCartStore } from '@/store/cartStore';
 import { useAuthStore } from '@/store/authStore';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import type { ItemResponse, ItemType } from '@/types/item';
-import type { OrderResponse, VietQrResponse } from '@/types/order';
+import type { OrderResponse, OrderStatus, VietQrResponse } from '@/types/order';
 
 interface CategorySectionConfig {
   key: ItemType;
@@ -42,6 +42,13 @@ const CATEGORY_SECTIONS: CategorySectionConfig[] = [
   { key: 'PLAYTIME', label: 'Gói giờ chơi & Combo', icon: <Clock className="w-4 h-4 text-gold" /> },
   { key: 'SERVICE', label: 'Dịch vụ & Tiện ích', icon: <Gamepad2 className="w-4 h-4 text-gold" /> },
 ];
+
+const checkoutStatus: Record<OrderStatus, string> = {
+  PENDING_PAYMENT: 'đang chờ thanh toán',
+  WAITING_CONFIRMATION: 'đang chờ quầy xác nhận chuyển khoản',
+  CONFIRMED: 'đã thanh toán',
+  CANCELLED: 'đã hủy',
+};
 
 export const CustomerMenuPage: React.FC = () => {
   const { message } = App.useApp();
@@ -157,7 +164,7 @@ export const CustomerMenuPage: React.FC = () => {
       setVietQrData(qr);
       setIsQrModalOpen(true);
     } else {
-      message.success(`Tạo đơn #${order.id} thành công! Nhân viên sẽ phục vụ tại máy.`);
+      message.info(`Đơn #${order.id} ${checkoutStatus[order.status]}.`);
       navigate('/customer/orders');
     }
   };

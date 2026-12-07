@@ -71,6 +71,12 @@ public interface AccountRepository extends JpaRepository<Account, Long>, org.spr
     // Tìm kiếm tài khoản theo SĐT (dùng khi đăng nhập hoặc kiểm tra)
     Optional<Account> findByPhone(String phone);
 
+    @Query("SELECT a.id FROM Account a WHERE a.phone = :phone")
+    Optional<Long> findAccountIdByPhone(@Param("phone") String phone);
+
+    @Query("SELECT a.role FROM Account a WHERE a.id = :id AND a.phone = :phone")
+    Optional<Account.Role> findRoleByIdAndPhone(@Param("id") Long id, @Param("phone") String phone);
+
     // Kiểm tra xem SĐT đã có người đăng ký chưa (tránh trùng tài khoản)
     boolean existsByPhone(String phone);
 

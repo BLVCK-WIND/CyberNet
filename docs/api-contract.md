@@ -19,7 +19,7 @@ This section takes precedence over historical examples below. Examples were not 
 Frontend QR rule approved 2026-11-10: `/customer?code=PC-02` preserves the code through login. Missing/blank codes require rescanning; no saved-table or PC-01 fallback. A customer switching from table A to B must authenticate B again. Only local mobile auth/query state is cleared; no gaming-session end API is called. Failed verification cannot save B as the authenticated table. The password-free API request/response shapes below are unchanged.
 
 - `POST /api/auth/customer-session-login`: public; `{computerCode, phone}`; existing CUSTOMER only, no password. Unknown phone: 404 NOT_FOUND. Non-customer: 403 FORBIDDEN. Successful `session` may be null, with computerCode/computerZone identifying the table. It never starts gaming.
-- `POST /api/orders`: authenticated; `{sessionId?, computerCode?, paymentMethod, items}`; provide sessionId or computerCode. Return 201 OrderResponse; sessionId may be null.
+- `POST /api/orders`: authenticated; `{sessionId?, computerCode?, paymentMethod, items}`; provide sessionId or computerCode. Return 201 OrderResponse; sessionId may be null. Clients can send `Idempotency-Key` to retry a checkout and recover the saved order. See §3.1.
 - `GET /api/orders/my-orders`: authenticated; paginated current-account history including table orders without sessions.
 - `PATCH /api/orders/{id}/notify-transferred`: authenticated customer ownership enforced; QR PENDING_PAYMENT -> WAITING_CONFIRMATION, sets transferredAt. Staff must verify the bank transfer before confirm -> CONFIRMED.
 - `GET /api/zones` requires STAFF/ADMIN and includes inactive zones; `/active` also allows CUSTOMER. Computer create/update/filter zone fields accept catalog code strings.
@@ -768,10 +768,13 @@ sequenceDiagram
 #### 3.1. Khách Hàng Tạo Đơn Đặt Món (Hoặc Nhân Viên Đặt Hộ)
 - **Sử dụng tại:** `MS-1.6` (Cart & Order Creation).
 - **Quyền hạn:** `CUSTOMER`, `STAFF`, `ADMIN`
+- Giao diện tạo một UUID cho mỗi lượt đặt và gửi trong header `Idempotency-Key`. Khi mất phản hồi, gửi lại cùng khóa và đúng body đã gửi. Với cùng tài khoản gửi và cùng nội dung, API trả `201` với ID và trạng thái hiện tại của đơn đã lưu, sau khi kiểm tra quyền hiện tại. Nếu lần ghi đầu bị hoàn tác, cùng khóa có thể tạo đơn khi gửi lại.
+- Nội dung lượt đặt gồm vị trí gửi, cách thanh toán và các dòng mã món/số lượng theo thứ tự đã gửi. `sessionId` được ưu tiên khi có cả hai trường vị trí. Nếu dùng `computerCode` tại máy trống, đơn có thể có `sessionId: null`. Giá và thông tin món lấy từ đơn đã lưu khi thử lại. Lượt đặt mới dùng UUID mới, kể cả khi nội dung giống hệt. Client cũ có thể bỏ qua header.
+- Sau khi nhận mã đơn, giao diện chỉ gọi VietQR nếu đơn có `paymentMethod: QR` và còn `PENDING_PAYMENT`.
 - **Request:**
   - Method: `POST`
   - URL: `/api/orders`
-  - Headers: `Authorization: Bearer <customerToken>`
+  - Headers: `Authorization: Bearer <accessToken>`, `Idempotency-Key: <uuid>` (tùy chọn)
   - Body:
     ```json
     {
@@ -814,11 +817,12 @@ sequenceDiagram
 }
 ```
 - **Mã lỗi có thể gặp:**
-  - `400 VALIDATION_ERROR`: Thiếu món hoặc số lượng $\le 0$.
+  - `400 VALIDATION_ERROR`: Thiếu món, số lượng $\le 0$ hoặc `Idempotency-Key` sai định dạng UUID.
   - `400 ORDER_OUT_OF_STOCK`: Món ăn đã hết hàng (`available = false`), message: `"Món [Tên món] hiện đã hết hàng!"`.
-  - `403 FORBIDDEN`: Vi phạm IDOR (khách cố tạo đơn cho `sessionId` của người khác).
+  - `403 FORBIDDEN`: Khách cố tạo hoặc nhận lại đơn thuộc tài khoản khác.
   - `404 NOT_FOUND`: Phiên không tồn tại.
-  - `400 SESSION_NOT_ACTIVE`: Phiên chơi đã kết thúc, không thể đặt món.
+  - `400 SESSION_NOT_ACTIVE`: Yêu cầu tạo mới dùng phiên chơi đã kết thúc.
+  - `409 CONFLICT`: Cùng tài khoản và khóa đã dùng với nội dung đặt hàng khác.
 
 ---
 

@@ -8,6 +8,7 @@
 @staffPass = staff123
 @adminPhone = 0901111111
 @adminPass = admin123
+@customerCheckoutKey = 37f5daa0-eda5-4839-bac3-846c140c4be8
 
 ### ------------------------------------------------------------------------------
 ### 1. HEALTH CHECK & PUBLIC DISCOVERY
@@ -75,9 +76,11 @@ Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
 ###
 
 # @name CustomerCreateOrder
+# Đổi customerCheckoutKey sang UUID mới khi bắt đầu lượt đặt mới trên dữ liệu thử.
 POST {{baseUrl}}/api/orders
 Content-Type: application/json
 Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
+Idempotency-Key: {{customerCheckoutKey}}
 
 {
   "sessionId": {{CustomerLoginAtPC.response.body.id}},
@@ -91,6 +94,24 @@ Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
       "itemId": 516,
       "quantity": 2
     }
+  ]
+}
+
+###
+
+# @name CustomerReplayOrder
+# Kỳ vọng: 201, ID bằng CustomerCreateOrder và trạng thái hiện tại của đơn.
+POST {{baseUrl}}/api/orders
+Content-Type: application/json
+Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
+Idempotency-Key: {{customerCheckoutKey}}
+
+{
+  "sessionId": {{CustomerLoginAtPC.response.body.id}},
+  "paymentMethod": "CASH",
+  "items": [
+    { "itemId": 515, "quantity": 1 },
+    { "itemId": 516, "quantity": 2 }
   ]
 }
 
