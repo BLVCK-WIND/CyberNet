@@ -39,3 +39,6 @@ logs/
 ### Uploads & Local Env ###
 uploads/
 .env
+
+### Claude Code temporary files (see CLAUDE.md) ###
+.claude/tmp/
