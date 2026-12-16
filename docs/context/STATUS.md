@@ -1,4 +1,14 @@
-# Tiến độ hiện tại — 17/11/2026
+# Tiến độ hiện tại — 16/12/2026
+
+Mục này thay phần "còn mở" của bản 17/11/2026 bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
+
+- **Đã đóng.** Đặt món trùng khi gửi lại đã sửa ngày 06/12/2026 (PR #8, V17 `order_checkout_requests`). `OrderIdempotencyIntegrationTest` đạt 6/6 trên MySQL 8.0.46 ngày 16/12/2026. Ngày 16/12/2026, sai phương thức, sai `Content-Type` và upload thiếu `file` trả đúng `405`, `415`, `400` thay vì `500`. Giỏ hàng không gửi lại mãi lượt đặt bị từ chối bằng `4xx`.
+- **Kiểm thử trên nhánh `fix/v1-api-error-boundary`.** Maven `verify` đạt 221/224, frontend 75/77, build đạt, lint 22 cảnh báo và 0 lỗi. Jar chạy với Spring Security trả đúng mã lỗi trên schema thử.
+- **Còn mở.** Backend: VietQR số tiền lẻ, báo cáo món sau đổi tên, lịch sử máy sau chuyển máy. Frontend: refresh gặp `503`, thiếu Clipboard API. HTTP: duyệt phiếu POS trả `401` khi DB gián đoạn. CI trên `main` còn đỏ cho đến khi các ca này được sửa. `SCHEMA_SKELETON.md` chưa có bảng của V16 và V17.
+
+---
+
+# Tiến độ — 17/11/2026
 
 Ghi nhận từ bản CyberNet đang chạy thử và được rà soát trong workspace phát triển. [Hướng dẫn chọn ca kiểm thử bắt buộc](CRITICAL_TESTS.md)
 

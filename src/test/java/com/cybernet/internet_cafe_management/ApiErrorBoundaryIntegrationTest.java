@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.math.BigDecimal;
 import java.nio.file.Path;
 
+import static org.hamcrest.Matchers.containsString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
@@ -26,6 +27,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -63,7 +65,9 @@ class ApiErrorBoundaryIntegrationTest {
     @Test
     void unsupportedMethodReturnsMethodNotAllowedAndNextReadStillSucceeds() throws Exception {
         rejectThenRead(patch("/api/items/42"))
-                .andExpect(status().isMethodNotAllowed());
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.errorCode").value("METHOD_NOT_ALLOWED"))
+                .andExpect(header().string("Allow", containsString("GET")));
     }
 
     @Test
@@ -71,13 +75,16 @@ class ApiErrorBoundaryIntegrationTest {
         rejectThenRead(post("/api/items")
                 .contentType(MediaType.TEXT_PLAIN)
                 .content("A client sent text to a JSON endpoint"))
-                .andExpect(status().isUnsupportedMediaType());
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.errorCode").value("UNSUPPORTED_MEDIA_TYPE"))
+                .andExpect(header().string("Accept", containsString(MediaType.APPLICATION_JSON_VALUE)));
     }
 
     @Test
     void missingFilePartReturnsBadRequestAndNextReadStillSucceeds() throws Exception {
         rejectThenRead(multipart("/api/files/upload"))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.errorCode").value("MALFORMED_REQUEST"));
     }
 
     private ResultActions rejectThenRead(RequestBuilder request) throws Exception {

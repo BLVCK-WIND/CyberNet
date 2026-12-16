@@ -433,3 +433,60 @@ test('checkout retries a rejected request with the same key until the customer c
   assert.equal(sent[3].quantity, 2);
   assert.deepEqual(app.successes, [{ order, qr: null }]);
 });
+
+test('checkout treats a 4xx as rejected except 401, 408 and 429', async () => {
+  const { isRejectedCheckoutStatus } = await load('../src/features/customer/hooks/usePendingCheckout.ts', {
+    react: { useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
+  }, { window: checkoutWindow(), crypto: webcrypto, Event });
+  for (const status of [400, 403, 404, 405, 409, 415, 422, 499]) {
+    assert.equal(isRejectedCheckoutStatus(status), true, `${status} should be rejected`);
+  }
+  for (const status of [401, 408, 429, 500, 502, 503, 504, 0, 399, 200, undefined, null, '405']) {
+    assert.equal(isRejectedCheckoutStatus(status), false, `${String(status)} should keep the attempt`);
+  }
+});
+
+for (const failure of [
+  { status: 405, errorCode: 'METHOD_NOT_ALLOWED' },
+  { status: 415, errorCode: 'UNSUPPORTED_MEDIA_TYPE' },
+]) {
+  test(`checkout offers an edit after a ${failure.status} instead of resending forever`, async () => {
+    const keys = [];
+    const app = await cartFixture(async (_request, options) => {
+      keys.push(new AxiosHeaders(options?.headers).get('Idempotency-Key'));
+      throw failure;
+    }, () => assert.fail('A rejected checkout cannot open VietQR'), undefined, { paymentMethod: 'CASH' });
+    await app.checkout().onClick();
+    assert.equal(keys.length, 1);
+    assert.equal(app.editRejected().disabled, false);
+    app.editRejected().onClick();
+    assert.throws(() => app.editRejected(), /Required control is missing/);
+  });
+}
+
+for (const failure of [
+  { status: 401, errorCode: 'UNAUTHORIZED' },
+  { status: 408, errorCode: 'REQUEST_TIMEOUT' },
+  { status: 429, errorCode: 'RATE_LIMITED' },
+  { status: 500, errorCode: 'INTERNAL_ERROR' },
+  { status: 503, errorCode: 'SERVICE_UNAVAILABLE' },
+  { status: 0, errorCode: 'NETWORK_ERROR' },
+]) {
+  test(`checkout keeps the attempt and its key after a ${failure.status}`, async () => {
+    const keys = [];
+    const order = { id: 30, paymentMethod: 'CASH', status: 'PENDING_PAYMENT' };
+    const app = await cartFixture(async (_request, options) => {
+      keys.push(new AxiosHeaders(options?.headers).get('Idempotency-Key'));
+      if (keys.length === 1) throw failure;
+      return order;
+    }, () => assert.fail('A cash order cannot open VietQR'), undefined, { paymentMethod: 'CASH' });
+    await app.checkout().onClick();
+    assert.throws(() => app.editRejected(), /Required control is missing/);
+    assert.equal(app.closes, 0);
+
+    await app.checkout().onClick();
+    assert.equal(keys.length, 2);
+    assert.equal(keys[1], keys[0]);
+    assert.deepEqual(app.successes, [{ order, qr: null }]);
+  });
+}

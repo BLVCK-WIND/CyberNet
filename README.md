@@ -128,7 +128,7 @@ Bước cuối khi chuẩn bị hồ sơ là quay video **1–2 phút** cho lu�
 
 ## Tình trạng kiểm thử
 
-V1 đã chạy thử cục bộ với dữ liệu mẫu. Trong đợt rà soát ngày **17/11/2026**, backend đạt **212/218 ca**, frontend đạt **62/65 ca** và build thành công. Chín ca backend bổ sung giúp tái hiện sáu tình huống sai hợp đồng API hoặc sai dữ liệu nghiệp vụ. Một số lỗi đang theo dõi gồm tạo đơn món trùng khi gửi lại sau khi mất phản hồi và trả sai mã lỗi khi dịch vụ gặp gián đoạn. [Báo cáo rà soát V1](docs/notes/backend-suite-verification.md)
+V1 đã chạy thử cục bộ với dữ liệu mẫu. Đợt rà soát ngày **17/11/2026** thêm các ca tái hiện lỗi về hợp đồng API và dữ liệu nghiệp vụ. Hai lỗi đã được sửa: đặt món trùng khi gửi lại sau khi mất phản hồi (06/12/2026), và trả `500` thay vì `405`, `415`, `400` khi request sai phương thức, sai kiểu nội dung hoặc thiếu tệp (16/12/2026). Ngày **16/12/2026**, backend đạt **221/224 ca** trên MySQL 8 và frontend đạt **75/77 ca**. Các lỗi đang theo dõi gồm số tiền VietQR lẻ, báo cáo món sau khi đổi tên, lịch sử máy sau khi chuyển máy và mã lỗi khi cơ sở dữ liệu gián đoạn. [Báo cáo rà soát V1](docs/notes/backend-suite-verification.md) · [Tiến độ hiện tại](docs/context/STATUS.md)
 
 GitHub Actions chạy backend trên MySQL 8 và kiểm thử frontend bằng Node.js. Trước một lần triển khai, chọn ca có liên quan theo hướng dẫn kiểm thử, rồi dùng dữ liệu thử để đối chiếu số dư, doanh thu và hành vi lúc gửi lại. [Workflow CI](.github/workflows/ci.yml) · [Hướng dẫn chọn ca kiểm thử](docs/context/CRITICAL_TESTS.md)
 
