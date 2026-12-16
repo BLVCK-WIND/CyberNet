@@ -2,9 +2,20 @@
 
 Mục này thay phần "còn mở" của bản 17/11/2026 bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
 
-- **Đã đóng.** Đặt món trùng khi gửi lại đã sửa ngày 06/12/2026 (PR #8, V17 `order_checkout_requests`). `OrderIdempotencyIntegrationTest` đạt 6/6 trên MySQL 8.0.46 ngày 16/12/2026. Ngày 16/12/2026, sai phương thức, sai `Content-Type` và upload thiếu `file` trả đúng `405`, `415`, `400` thay vì `500`. Giỏ hàng không gửi lại mãi lượt đặt bị từ chối bằng `4xx`.
-- **Kiểm thử trên nhánh `fix/v1-api-error-boundary`.** Maven `verify` đạt 221/224, frontend 75/77, build đạt, lint 22 cảnh báo và 0 lỗi. Jar chạy với Spring Security trả đúng mã lỗi trên schema thử.
-- **Còn mở.** Backend: VietQR số tiền lẻ, báo cáo món sau đổi tên, lịch sử máy sau chuyển máy. Frontend: refresh gặp `503`, thiếu Clipboard API. HTTP: duyệt phiếu POS trả `401` khi DB gián đoạn. CI trên `main` còn đỏ cho đến khi các ca này được sửa. `SCHEMA_SKELETON.md` chưa có bảng của V16 và V17.
+- **Đã đóng.** Đặt món trùng khi gửi lại đã sửa ngày 06/12/2026 (PR #8, V17 `order_checkout_requests`). `OrderIdempotencyIntegrationTest` đạt 6/6 trên MySQL 8.0.46 ngày 16/12/2026. Sai phương thức, sai `Content-Type` và upload thiếu `file` trả đúng `405`, `415`, `400` thay vì `500` (PR #9, merge ngày 16/12/2026, commit `c055e47`). Giỏ hàng không gửi lại mãi lượt đặt bị từ chối bằng `4xx`.
+- **Nhánh và CI (đã xác minh qua git và GitHub API).** `main` = `origin/main` = `e766205`, remote chỉ còn nhánh `main`. CI trên `main` **đỏ**: job backend lỗi ở `mvnw verify`, job frontend lỗi ở `node --test`, các bước lint, build và HTTP E2E bị bỏ qua (run 49796222788). Việc CI đỏ chỉ do các ca lỗi đã biết mới là suy luận từ việc cùng tree với bản đã test trên máy. Chưa đọc log CI.
+- **Test trên máy (đã xác minh, MySQL 8.0.46 thử, cùng tree với `main`).** Maven `verify` đạt 221/224, frontend đạt 75/77, build đạt, lint 22 cảnh báo và 0 lỗi. Jar chạy với Spring Security trả đúng `405`/`415`/`400`. Chưa chạy lại `test_runtime_resilience.ps1` trong đợt này.
+- **Còn mở, theo thứ tự ưu tiên.** Hạng 1 đã chốt, các hạng sau là đề xuất.
+  1. VietQR số tiền lẻ.
+  2. Báo cáo món sau khi đổi tên.
+  3. Lịch sử máy sau khi chuyển máy.
+  4. Refresh gặp `503`.
+  5. POS trả `401` khi DB gián đoạn.
+  6. Thiếu Clipboard API.
+  7. `SCHEMA_SKELETON.md` thiếu bảng V16/V17.
+
+  CI trên `main` còn đỏ cho đến khi sửa xong các mục 1–6. Tên test cụ thể ghi trong [LOG](../notes/LOG.md).
+- **Quy định mới.** [CLAUDE.md](../../CLAUDE.md): tài nguyên tạm đặt trong `.claude/tmp/` (đã ignore từ `e766205`) và ghi vào `.claude/scratch-log.md`. Container thử đặt tên bắt đầu bằng `tmp-`. Không xóa thứ không do mình tạo.
 
 ---
 

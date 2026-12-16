@@ -1,5 +1,42 @@
 # 📒 Nhật ký học tập & phát triển — Dự án CyberNet
 
+### 16/12/2026 — Tổng kết phiên: hợp đồng lỗi HTTP, CLAUDE.md và dọn tài nguyên thử
+
+**Đã làm**
+
+| Commit | Nội dung |
+|---|---|
+| `c055e47` | `fix(api)`: trả `405`/`415`/`400` thay vì `500`. Giỏ hàng coi `4xx` là bị từ chối, trừ `401`/`408`/`429`. |
+| `e12ea95` | `docs`: README bỏ dòng đặt món trùng còn mở, ghi số liệu test ngày 16/12. |
+| `3759890` | Merge PR #9 (`fix/v1-api-error-boundary` → `main`). Người dùng merge. |
+| `2686cca` | `docs`: thêm `CLAUDE.md` quy định tài nguyên tạm. Push thẳng lên `main` theo yêu cầu. |
+| `e766205` | `chore`: ignore `.claude/tmp/`. Trước đó repo chưa ignore thư mục này dù CLAUDE.md ghi là đã ignore. |
+
+Phần dọn dẹp người dùng duyệt từng mục. Đã xóa volume ẩn danh của MySQL thử (`842f3cfc…`), volume và 2 image `cybernet-v1-order-retry` còn lại từ đợt PR #8 (đã kiểm tra trước là không container nào dùng), 5 file scratchpad, jar trong `target/`, nhánh local `fix/v1-api-error-boundary`, và build cache bằng `docker builder prune` không `-a`. Docker thu hồi khoảng 2.7 GB (image ≈ 522 MB, volume 415.6 MB, build cache 1.805 GB), cộng thêm jar 67.5 MB. Không đụng image mysql/app, volume Compose, container `cybernet-*`/`booking-mysql`, nhánh `codex/*` và phần còn lại của `%TEMP%`.
+
+**Đã xác minh (có lệnh và kết quả)**
+
+- PR #9 có `merged: true` theo GitHub API. Tree của `3759890` trùng tree của `e12ea95`, là commit đã test trên máy.
+- `main` local và `origin/main` cùng ở `e766205`. Nhánh trên remote chỉ còn `main`.
+- CI trên `main` vẫn đỏ ở các run 49785587987 (`3759890`), 49794350142 (`2686cca`) và 49796222788 (`e766205`). Job backend lỗi ở bước `Verify fresh and restored MySQL 8 schemas`, job frontend lỗi ở bước `node --test`. Các bước lint, build và HTTP E2E bị bỏ qua.
+- Trên máy, với MySQL 8.0.46 thử: `mvnw verify` đạt 221/224, test frontend đạt 75/77, build đạt, lint 22 cảnh báo và 0 lỗi. Jar chạy với Spring Security trả `405`/`415`/`400` đúng như mục bên dưới.
+
+**Chưa xác minh**
+
+- Nguyên nhân CI đỏ mới được suy luận: cùng tree với bản đã test trên máy, nơi chỉ có 3 + 2 ca lỗi đã biết. Chưa đọc log CI vì cần đăng nhập để tải.
+- Bước lint, build frontend và các kịch bản HTTP thật trên CI chưa chạy, vì CI dừng ở bước test trước đó.
+- Chưa chạy lại `scripts/test_runtime_resilience.ps1`, nên ca POS trả `401` khi DB gián đoạn vẫn chỉ dựa trên kết quả ngày 06/12.
+
+**Lỗi còn mở theo thứ tự ưu tiên.** Hạng 1 đã được người dùng chốt. Các hạng sau là đề xuất, chờ người dùng duyệt.
+
+1. VietQR số tiền lẻ: `BillingEdgeCasesIntegrationTest.aCreatedQrPurchaseHasAUsableQuoteOrIsRejectedBeforeSaving`.
+2. Báo cáo món tách hai dòng sau khi đổi tên: `BillingEdgeCasesIntegrationTest.topSellingReportUsesOneRowPerItemAfterCatalogRename`.
+3. Lịch sử máy cũ thiếu phiên sau khi chuyển máy: `BillingEdgeCasesIntegrationTest.transferredSessionRemainsInBothMachinesHistory`.
+4. Refresh gặp `503` làm mất đăng nhập: `customerRecovery.test.mjs` › "a transient 503 on refresh preserves login…".
+5. Duyệt phiếu POS trả `401` khi DB gián đoạn: kịch bản trong `scripts/test_runtime_resilience.ps1`. Có thể cùng nguyên nhân gốc với mục 4.
+6. Thiếu Clipboard API trên HTTP LAN: `customerRecovery.test.mjs` › "a missing Clipboard API on HTTP LAN…".
+7. Tài liệu: `SCHEMA_SKELETON.md` chưa có bảng của V16 và V17.
+
 ### 16/12/2026 — V1 trả đúng mã lỗi HTTP 405, 415 và 400
 
 - Sai phương thức, sai `Content-Type` và upload thiếu phần `file` trước đây rơi vào handler `Exception` chung, trả `500 INTERNAL_ERROR` và ghi log ERROR kèm stack trace. `GlobalExceptionHandler` thêm handler `405 METHOD_NOT_ALLOWED` kèm header `Allow`, `415 UNSUPPORTED_MEDIA_TYPE` kèm header `Accept`, và đưa `MissingServletRequestPartException` vào nhóm `400 MALFORMED_REQUEST`. Ba lỗi này chỉ ghi một dòng WARN. Chọn thêm handler riêng thay vì kế thừa `ResponseEntityExceptionHandler`, vì lớp đó trả `ProblemDetail` và xung đột với các handler validation/JSON đang có.
