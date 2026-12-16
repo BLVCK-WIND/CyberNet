@@ -99,7 +99,9 @@ Mọi phản hồi lỗi từ server đều tuân thủ cấu trúc JSON thống
 | HTTP Status | `errorCode` | Ý nghĩa & Tình huống xuất hiện |
 | :---: | :--- | :--- |
 | **400** | `VALIDATION_ERROR` | Lỗi validate dữ liệu DTO (`@Valid`, `@NotBlank`, `@Min`...). Có mảng `fieldErrors`. |
-| **400** | `MALFORMED_REQUEST` | Request JSON sai cú pháp, sai kiểu dữ liệu param, thiếu tham số bắt buộc. |
+| **400** | `MALFORMED_REQUEST` | Request JSON sai cú pháp, sai kiểu dữ liệu param, thiếu tham số hoặc thiếu phần multipart bắt buộc (ví dụ upload thiếu `file`). |
+| **405** | `METHOD_NOT_ALLOWED` | Đường dẫn tồn tại nhưng không nhận phương thức HTTP này. Header `Allow` liệt kê các phương thức được hỗ trợ. Client không gửi lại nguyên request. |
+| **415** | `UNSUPPORTED_MEDIA_TYPE` | `Content-Type` của body không được endpoint hỗ trợ (ví dụ `text/plain` gửi vào API JSON). Header `Accept` liệt kê kiểu được nhận. Client không gửi lại nguyên request. |
 | **401** | `UNAUTHORIZED` | Thiếu header Authorization, sai tài khoản/mật khẩu, hoặc token không hợp lệ. |
 | **401** | `TOKEN_EXPIRED` | Access Token đã hết hạn (Frontend kích hoạt axios interceptor gọi refresh). |
 | **401** | `AUTH_ROLE_CHANGED` | Phiên đăng nhập bị thu hồi khi đổi vai trò. Người dùng cần đăng nhập lại. |
@@ -771,6 +773,7 @@ sequenceDiagram
 - Giao diện tạo một UUID cho mỗi lượt đặt và gửi trong header `Idempotency-Key`. Khi mất phản hồi, gửi lại cùng khóa và đúng body đã gửi. Với cùng tài khoản gửi và cùng nội dung, API trả `201` với ID và trạng thái hiện tại của đơn đã lưu, sau khi kiểm tra quyền hiện tại. Nếu lần ghi đầu bị hoàn tác, cùng khóa có thể tạo đơn khi gửi lại.
 - Nội dung lượt đặt gồm vị trí gửi, cách thanh toán và các dòng mã món/số lượng theo thứ tự đã gửi. `sessionId` được ưu tiên khi có cả hai trường vị trí. Nếu dùng `computerCode` tại máy trống, đơn có thể có `sessionId: null`. Giá và thông tin món lấy từ đơn đã lưu khi thử lại. Lượt đặt mới dùng UUID mới, kể cả khi nội dung giống hệt. Client cũ có thể bỏ qua header.
 - Sau khi nhận mã đơn, giao diện chỉ gọi VietQR nếu đơn có `paymentMethod: QR` và còn `PENDING_PAYMENT`.
+- Phân loại lỗi khi gửi giỏ: mọi `4xx` coi là lượt đặt bị từ chối, khách chọn **Sửa giỏ hàng** để gửi lượt mới. Riêng `401`, `408` và `429` cùng mọi `5xx` và mất mạng thì giữ lượt đặt để gửi lại cùng khóa. `401` đến được giỏ hàng nghĩa là refresh đã thất bại và server chưa xử lý đơn.
 - **Request:**
   - Method: `POST`
   - URL: `/api/orders`

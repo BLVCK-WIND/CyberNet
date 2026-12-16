@@ -19,6 +19,7 @@ import {
   beginCheckout,
   finishCheckout,
   getPendingCheckout,
+  isRejectedCheckoutStatus,
   rejectCheckout,
   usePendingCheckout,
 } from '../hooks/usePendingCheckout';
@@ -39,8 +40,6 @@ function currentCheckoutRequest(): CreateOrderRequest {
     items: items.map(({ item, quantity }) => ({ itemId: item.id, quantity })),
   };
 }
-
-const rejectedCheckoutStatuses = [400, 403, 404, 409];
 
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   isOpen,
@@ -117,7 +116,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
       onOrderSuccess(order, vietQrData);
     } catch (err: unknown) {
       const error = err as ErrorResponse;
-      if (attempt && rejectedCheckoutStatuses.includes(error?.status)) {
+      if (attempt && isRejectedCheckoutStatus(error?.status)) {
         rejectCheckout(accountId, attempt.key);
       }
       if (useAuthStore.getState().user?.id !== accountId) return;

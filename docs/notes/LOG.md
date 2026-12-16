@@ -1,5 +1,14 @@
 # 📒 Nhật ký học tập & phát triển — Dự án CyberNet
 
+### 16/12/2026 — V1 trả đúng mã lỗi HTTP 405, 415 và 400
+
+- Sai phương thức, sai `Content-Type` và upload thiếu phần `file` trước đây rơi vào handler `Exception` chung, trả `500 INTERNAL_ERROR` và ghi log ERROR kèm stack trace. `GlobalExceptionHandler` thêm handler `405 METHOD_NOT_ALLOWED` kèm header `Allow`, `415 UNSUPPORTED_MEDIA_TYPE` kèm header `Accept`, và đưa `MissingServletRequestPartException` vào nhóm `400 MALFORMED_REQUEST`. Ba lỗi này chỉ ghi một dòng WARN. Chọn thêm handler riêng thay vì kế thừa `ResponseEntityExceptionHandler`, vì lớp đó trả `ProblemDetail` và xung đột với các handler validation/JSON đang có.
+- Giỏ hàng coi mọi `4xx` là lượt đặt bị từ chối, trừ `401`, `408` và `429`. Các mã này cùng `5xx` và mất mạng giữ lượt đặt để gửi lại cùng khóa. Danh sách cũ chỉ có `400/403/404/409`, nên `405/415` sẽ bị gửi lại mãi. `401` được giữ vì interceptor đã thử refresh, nên server chưa xử lý đơn.
+- Trước sửa, `ApiErrorBoundaryIntegrationTest` đạt 2/5. Sau sửa đạt 5/5, có thêm assert cho `errorCode` và header. Hồi quy liên quan trên MySQL 8.0.46 thử riêng đạt 39/39, gồm `OrderIdempotencyIntegrationTest` 6/6. Maven `verify` tăng từ 218/224 lên 221/224. Ba ca còn lỗi đều thuộc `BillingEdgeCasesIntegrationTest`: VietQR số tiền lẻ, báo cáo món sau đổi tên, lịch sử máy sau chuyển máy.
+- Frontend tăng từ 66/68 lên 75/77 với 9 ca mới. Trên `CartDrawer` cũ, hai ca `405` và `415` thất bại. Hai lỗi cũ vẫn còn: refresh gặp `503` và thiếu Clipboard API. Build đạt, lint giữ 22 cảnh báo và 0 lỗi.
+- Jar của nhánh chạy với Spring Security trên schema thử. Kết quả: `PATCH /api/items/1` không token trả `401`, có token trả `405` với `Allow: GET,DELETE,PUT`. `POST /api/orders` dạng `text/plain` trả `415` với `Accept: application/json, …`. Upload thiếu `file` trả `400 MALFORMED_REQUEST`. `GET /api/items` sau các lỗi vẫn trả `200`. Log không có dòng `Internal Server Error`.
+- `MissingServletRequestParameterException` (`400 MALFORMED_REQUEST`) và `NoResourceFoundException` (`404 NOT_FOUND`) đã có handler từ trước, không sửa.
+
 ### 06/12/2026 — V1 thử lại lượt đặt món sau khi mất phản hồi
 
 - `POST /api/orders` nhận `Idempotency-Key` là UUID. Khi gửi lại đúng lượt đặt, API kiểm tra quyền hiện tại rồi trả cùng mã và trạng thái của đơn đã lưu. Một lượt đặt mới dùng khóa mới, kể cả khi giỏ giống hệt.

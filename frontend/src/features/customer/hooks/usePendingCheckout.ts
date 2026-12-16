@@ -71,6 +71,18 @@ export function beginCheckout(accountId: number, request: CreateOrderRequest): C
   return attempt;
 }
 
+// 401 reaches checkout only after the interceptor's refresh failed, so the server never handled the order.
+// 408 and 429 ask the client to send again later.
+const retryableClientStatuses = new Set([401, 408, 429]);
+
+/**
+ * A 4xx means the server refused this request, so the customer must edit it.
+ * 5xx, network loss (status 0) and the statuses above keep the attempt for a retry with the same key.
+ */
+export function isRejectedCheckoutStatus(status: unknown): boolean {
+  return typeof status === 'number' && status >= 400 && status < 500 && !retryableClientStatuses.has(status);
+}
+
 export function rejectCheckout(accountId: number, key: string) {
   const attempt = getPendingCheckout(accountId);
   if (attempt?.key !== key || attempt.rejected) return;

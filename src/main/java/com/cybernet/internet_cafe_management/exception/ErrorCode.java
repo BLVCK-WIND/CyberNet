@@ -9,6 +9,8 @@ public enum ErrorCode {
     // === LỖI HỆ THỐNG & GIAO THỨC (HTTP 4xx / 5xx) ===
     VALIDATION_ERROR("Dữ liệu đầu vào không hợp lệ"),
     MALFORMED_REQUEST("Yêu cầu không đúng định dạng JSON hoặc sai kiểu dữ liệu"),
+    METHOD_NOT_ALLOWED("Phương thức HTTP không được hỗ trợ cho tài nguyên này"),
+    UNSUPPORTED_MEDIA_TYPE("Kiểu nội dung (Content-Type) không được hỗ trợ"),
     UNAUTHORIZED("Vui lòng đăng nhập để truy cập tài nguyên"),
     TOKEN_EXPIRED("Phiên đăng nhập đã hết hạn"),
     AUTH_ROLE_CHANGED("Quyền tài khoản đã thay đổi. Vui lòng đăng nhập lại."),
