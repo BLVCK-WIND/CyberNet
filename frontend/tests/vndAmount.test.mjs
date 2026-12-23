@@ -46,6 +46,8 @@ const rejected = [
   ['-10.000', 'a negative grouped number'],
   ['−10000', 'a negative number with the minus sign character'],
   ['10000.00', 'a typed fraction, even of zero'],
+  ['10000.5', 'the fractional amount from the POS test of PR #10'],
+  ['10000.50', 'the fractional deposit from the registration test of PR #10'],
   ['10,5', 'a comma fraction'],
   ['1,00', 'a two-digit group'],
   ['.000', 'no leading digits'],

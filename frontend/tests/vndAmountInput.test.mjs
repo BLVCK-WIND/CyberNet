@@ -149,6 +149,16 @@ test('a wrong amount stays in the field after blur instead of quietly going back
   assert.ok(Number.isNaN(amount.emitted.at(-1)), 'A wrong amount is reported as NaN, not as the old value');
 });
 
+test('typing 10000.5 or 10000.50 reports NaN and keeps the text, never 100005 or 1000050', async () => {
+  for (const typed of ['10000.5', '10000.50']) {
+    const amount = await field('VndAmountInput', { value: 50000 });
+    amount.type(typed);
+    assert.ok(Number.isNaN(amount.emitted.at(-1)), `${typed} is reported as NaN`);
+    amount.blur();
+    assert.equal(amount.text(), typed);
+  }
+});
+
 test('pasting 10.000đ reads 10000', async () => {
   const amount = await field('VndAmountInput', { value: 50000 });
   amount.type('10.000đ');

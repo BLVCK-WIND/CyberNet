@@ -41,6 +41,20 @@ async function load(path, mocks) {
   return module.namespace;
 }
 
+const { parseVnd, toFieldNumber } = await import('data:text/javascript,' + encodeURIComponent(transpile(realModules['@/utils/vndAmount'])));
+
+// What VndAmountInput reports when this text is typed: the same parse its onChange runs.
+// vndAmountInput.test.mjs checks the real field reports exactly this.
+const typedAmount = (text) => toFieldNumber(parseVnd(text));
+
+// The money and minutes fields must be the shared text fields. The antd mocks below also leave out
+// InputNumber, so a form that goes back to it fails to load instead of passing on look-alike props.
+function expectType(node, type) {
+  const found = typeof node?.type === 'string' ? node.type : node?.type?.name;
+  assert.equal(node?.type, type, `Expected ${type.name}, found ${found}`);
+  return node;
+}
+
 function hooks() {
   const states = [];
   const effects = [];
@@ -134,11 +148,10 @@ async function sellTimeForm() {
   const react = hooks();
   const { App, messages } = notices();
   const submissions = [];
-  const InputNumber = function InputNumber() { return null; };
   const { SellTimeModal } = await load('../src/features/staff/components/SellTimeModal.tsx', {
     react: { default: React, useState: react.useState, useEffect: react.useEffect },
     'react/jsx-runtime': jsxRuntime,
-    antd: { Modal: 'test-modal', Button: 'test-button', Tag: 'span', InputNumber, App },
+    antd: { Modal: 'test-modal', Button: 'test-button', Tag: 'span', App },
     'lucide-react': icons('ClockPlus Coins QrCode Banknote CheckCircle2 Printer User ShieldCheck Monitor UserPlus'),
     '@tanstack/react-query': { useQueryClient: () => ({}) },
     dayjs: { default: () => ({ format: () => '' }) },
@@ -156,8 +169,8 @@ async function sellTimeForm() {
   return {
     messages,
     submissions,
-    amountInput: () => find(render(), (node) => [node.props.suffix, node.props.addonAfter].includes('đ')),
-    minutesInput: () => find(render(), (node) => [node.props.suffix, node.props.addonAfter].includes('phút')),
+    amountInput: () => expectType(find(render(), (node) => node.props.suffix === 'đ'), VndAmountInput),
+    minutesInput: () => expectType(find(render(), (node) => node.props.suffix === 'phút'), WholeNumberInput),
     submit: () => find(render(), (node) => node.type === 'test-button' && node.props.type === 'primary').props.onClick(),
   };
 }
@@ -166,12 +179,11 @@ async function sellTimePage() {
   const react = hooks();
   const { App, messages } = notices();
   const submissions = [];
-  const InputNumber = function InputNumber() { return null; };
   const dayjs = Object.assign(() => ({ fromNow: () => '', format: () => '' }), { extend() {}, locale() {} });
   const { SellTimePage } = await load('../src/features/staff/pages/SellTimePage.tsx', {
     react: { default: React, useState: react.useState, useEffect: react.useEffect },
     'react/jsx-runtime': jsxRuntime,
-    antd: { Button: 'test-button', Tag: 'span', Skeleton: 'div', InputNumber, App, Modal: 'test-modal' },
+    antd: { Button: 'test-button', Tag: 'span', Skeleton: 'div', App, Modal: 'test-modal' },
     'lucide-react': icons('Coins QrCode Banknote User RefreshCw Monitor Calendar Check X UserPlus'),
     '@tanstack/react-query': {
       useQuery: () => ({ data: undefined, isLoading: false, isFetching: false, refetch() {} }),
@@ -197,8 +209,8 @@ async function sellTimePage() {
   return {
     messages,
     submissions,
-    amountInput: () => labelled(render(), 'Số tiền thanh toán'),
-    minutesInput: () => labelled(render(), 'Quy đổi số phút'),
+    amountInput: () => expectType(labelled(render(), 'Số tiền thanh toán'), VndAmountInput),
+    minutesInput: () => expectType(labelled(render(), 'Quy đổi số phút'), WholeNumberInput),
     submit: () => find(render(), (node) => node.type === 'test-button' && node.props.size === 'large').props.onClick(),
   };
 }
@@ -230,7 +242,7 @@ async function registrationForm() {
   });
   const props = { open: true, onCancel() {}, onSuccess() {} };
   const render = () => react.render(RegisterCustomerModal, props);
-  const depositInput = () => find(render(), (node) => /Nhập số tiền nạp/.test(node.props.placeholder ?? ''));
+  const depositInput = () => expectType(find(render(), (node) => /Nhập số tiền nạp/.test(node.props.placeholder ?? '')), VndAmountInput);
   return {
     messages,
     registrations,
@@ -276,13 +288,12 @@ async function itemForm(item) {
     },
   };
   const Form = Object.assign(function Form() { return null; }, { Item: FormItem, useForm: () => [form] });
-  const InputNumber = function InputNumber() { return null; };
   const Input = function Input() { return null; };
   const { ItemFormModal } = await load('../src/features/admin/components/ItemFormModal.tsx', {
     react: { default: { ...React, useRef: () => ({ current: null }) }, useState: react.useState, useEffect: react.useEffect },
     'react/jsx-runtime': jsxRuntime,
     antd: {
-      Modal: 'test-modal', Form, Input, InputNumber, Select: 'test-select', Switch: 'test-switch',
+      Modal: 'test-modal', Form, Input, Select: 'test-select', Switch: 'test-switch',
       Button: 'test-button', App, Spin: 'test-spin',
     },
     'lucide-react': icons('Utensils Coffee Sparkles Gamepad2 UploadCloud Image X AlertCircle'),
@@ -312,15 +323,19 @@ async function itemForm(item) {
 
 const NOT_A_WHOLE_NUMBER = /số nguyên/;
 
-test('POS sale flags an amount typed wrongly and does not submit it', async () => {
-  const form = await sellTimeForm();
-  form.amountInput().props.onChange(Number.NaN);
+test('POS sale flags 10000.5, typed or reported as a number, and does not submit it', async () => {
+  assert.ok(Number.isNaN(typedAmount('10000.5')), 'Typed 10000.5 must not be read as 10000.5 or 100005');
+  for (const reported of [typedAmount('10000.5'), 10000.5]) {
+    const form = await sellTimeForm();
+    form.amountInput().props.onChange(reported);
 
-  await form.submit();
-  assert.deepEqual(form.submissions, [], 'A wrong amount must not reach the API');
-  assert.match(form.messages.error.join('\n'), NOT_A_WHOLE_NUMBER);
-  assert.match(form.amountInput().props.error ?? '', NOT_A_WHOLE_NUMBER);
-  assert.equal(form.amountInput().props.showError, true);
+    await form.submit();
+    assert.deepEqual(form.submissions, [], `${reported} must not reach the API`);
+    assert.match(form.messages.error.join('\n'), NOT_A_WHOLE_NUMBER);
+    assert.match(form.amountInput().props.error ?? '', NOT_A_WHOLE_NUMBER);
+    assert.equal(form.amountInput().props.showError, true);
+    assert.ok(Object.is(form.amountInput().props.value, reported), 'The amount must not be changed behind the cashier');
+  }
 });
 
 test('POS sale submits a whole amount unchanged', async () => {
@@ -382,7 +397,7 @@ test('POS page tells empty and wrong amounts apart and sends neither', async () 
   const page = await sellTimePage();
   page.amountInput().props.onChange(null);
   await page.submit();
-  page.amountInput().props.onChange(Number.NaN);
+  page.amountInput().props.onChange(typedAmount('10000.5'));
   await page.submit();
   assert.deepEqual(page.submissions, []);
   const [empty, wrong] = page.messages.error;
@@ -399,15 +414,19 @@ test('POS page submits a whole amount unchanged', async () => {
   assert.equal(page.submissions[0].minutes, 180);
 });
 
-test('registration flags a deposit typed wrongly and does not submit it', async () => {
-  const form = await registrationForm();
-  form.fill({ phone: '0912345678', name: 'Khách Nạp Lẻ', deposit: Number.NaN });
+test('registration flags a 10000.50 deposit, typed or reported as a number, and does not submit it', async () => {
+  assert.ok(Number.isNaN(typedAmount('10000.50')), 'Typed 10000.50 must not be read as 10000.5 or 1000050');
+  for (const reported of [typedAmount('10000.50'), 10000.5]) {
+    const form = await registrationForm();
+    form.fill({ phone: '0912345678', name: 'Khách Nạp Lẻ', deposit: reported });
 
-  await form.submit();
-  assert.deepEqual(form.registrations, [], 'A wrong deposit must not be sent');
-  assert.match(form.messages.warning.join('\n'), NOT_A_WHOLE_NUMBER);
-  assert.match(form.depositInput().props.error ?? '', NOT_A_WHOLE_NUMBER);
-  assert.equal(form.depositInput().props.showError, true);
+    await form.submit();
+    assert.deepEqual(form.registrations, [], `${reported} must not be sent`);
+    assert.match(form.messages.warning.join('\n'), NOT_A_WHOLE_NUMBER);
+    assert.match(form.depositInput().props.error ?? '', NOT_A_WHOLE_NUMBER);
+    assert.equal(form.depositInput().props.showError, true);
+    assert.ok(Object.is(form.depositInput().props.value, reported), 'The deposit must not be changed behind the cashier');
+  }
 });
 
 test('registration submits a whole custom deposit unchanged', async () => {
