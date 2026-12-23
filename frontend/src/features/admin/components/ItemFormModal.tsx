@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Modal, Form, Input, InputNumber, Select, Switch, Button, App, Spin } from 'antd';
+import { Modal, Form, Input, Select, Switch, Button, App, Spin } from 'antd';
 import {
   Utensils,
   Coffee,
@@ -11,6 +11,8 @@ import {
   AlertCircle,
 } from 'lucide-react';
 import { itemApi } from '@/api/itemApi';
+import { VndAmountInput } from '@/components/common/VndAmountInput';
+import { vndFormRule, vndFromServer } from '@/utils/vndAmount';
 import type { ItemResponse, ItemType, CreateItemRequest, UpdateItemRequest } from '@/types/item';
 
 interface ItemFormModalProps {
@@ -48,7 +50,8 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
         form.setFieldsValue({
           name: item.name,
           type: item.type,
-          price: item.price,
+          // Giá từ server (10000.00) đi đường riêng, không qua parseVnd.
+          price: vndFromServer(item.price),
           available: item.available,
           imageUrl: item.imageUrl || '',
         });
@@ -107,7 +110,7 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
       const payload: CreateItemRequest | UpdateItemRequest = {
         name: values.name.trim(),
         type: values.type,
-        price: Number(values.price),
+        price: values.price,
         available: Boolean(values.available),
         imageUrl: values.imageUrl?.trim() || undefined,
       };
@@ -202,18 +205,14 @@ export const ItemFormModal: React.FC<ItemFormModalProps> = ({
           <Form.Item
             name="price"
             label={<span className="text-xs font-semibold uppercase tracking-wider text-sand/90">Đơn giá (VNĐ) <span className="text-red-400">*</span></span>}
-            rules={[
-              { required: true, message: 'Vui lòng nhập giá bán!' },
-              { type: 'number', min: 0, message: 'Giá bán không được âm!' },
-            ]}
+            validateTrigger="onBlur"
+            // Giá 0 vẫn được phép như trước; giá tối thiểu để PR đơn món quyết định.
+            rules={[vndFormRule({ min: 0, emptyMessage: 'Vui lòng nhập giá bán!' })]}
           >
-            <InputNumber
-              className="h-10 w-full rounded-xl bg-midnight/70 border-mist/30 text-sand hover:border-gold focus:border-gold flex items-center"
-              formatter={(value) => `${value}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-              parser={(value) => (value ? Number(value.replace(/,/g, '')) : 0)}
-              step={1000}
-              placeholder="20,000"
-              addonAfter={<span className="text-sand/80 font-mono text-xs">₫</span>}
+            <VndAmountInput
+              className="h-10 w-full rounded-xl bg-midnight/70 border-mist/30 text-sand hover:border-gold focus:border-gold"
+              placeholder="20.000"
+              suffix={<span className="text-sand/80 font-mono text-xs">₫</span>}
             />
           </Form.Item>
         </div>

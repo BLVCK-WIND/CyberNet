@@ -5,7 +5,6 @@ import {
   Button,
   Tag,
   Skeleton,
-  InputNumber,
   App,
   Modal,
 } from 'antd';
@@ -31,6 +30,10 @@ import { sessionApi } from '@/api/sessionApi';
 import { orderApi } from '@/api/orderApi';
 import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/utils/apiError';
+import {
+  isUsableNumber, minutesError, vndAmountError, VND_FORMAT_MESSAGE, type FieldNumber,
+} from '@/utils/vndAmount';
+import { VndAmountInput, WholeNumberInput } from '@/components/common/VndAmountInput';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { RegisterCustomerModal } from '../components/RegisterCustomerModal';
 import {
@@ -63,8 +66,9 @@ export const SellTimePage: React.FC = () => {
 
   // Form state
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null);
-  const [selectedAmount, setSelectedAmount] = useState<number>(50000);
-  const [selectedMinutes, setSelectedMinutes] = useState<number>(300); // 50.000 / 10.000 * 60 = 300p
+  const [selectedAmount, setSelectedAmount] = useState<FieldNumber>(50000);
+  const [selectedMinutes, setSelectedMinutes] = useState<FieldNumber>(300); // 50.000 / 10.000 * 60 = 300p
+  const [showErrors, setShowErrors] = useState(false);
   const [isCustomAmount, setIsCustomAmount] = useState<boolean>(false);
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('CASH');
 
@@ -130,34 +134,39 @@ export const SellTimePage: React.FC = () => {
     setSelectedMinutes(calculatedMinutes);
   };
 
-  // Thay đổi số tiền tùy ý
-  const handleCustomAmountChange = (value: number | null) => {
-    const amt = value || 0;
-    setSelectedAmount(amt);
-    const calculatedMinutes = Math.round((amt / basePricePerHour) * 60);
-    setSelectedMinutes(calculatedMinutes);
+  // Thay đổi số tiền tùy ý. Số phút chỉ đổi theo khi số tiền đọc được; ô trống hoặc sai thì giữ nguyên.
+  const handleCustomAmountChange = (value: FieldNumber) => {
+    setSelectedAmount(value);
+    if (isUsableNumber(value)) setSelectedMinutes(Math.round((value / basePricePerHour) * 60));
   };
 
   // Thay đổi số phút tùy ý
-  const handleCustomMinutesChange = (value: number | null) => {
-    const mins = value || 0;
-    setSelectedMinutes(mins);
-    const calculatedAmount = Math.round((mins / 60) * basePricePerHour);
-    setSelectedAmount(calculatedAmount);
+  const handleCustomMinutesChange = (value: FieldNumber) => {
+    setSelectedMinutes(value);
+    if (isUsableNumber(value)) setSelectedAmount(Math.round((value / 60) * basePricePerHour));
   };
+
+  // Giới hạn cũ của InputNumber (tối thiểu 1.000đ và 1 phút), nay báo lỗi thay vì tự nâng giá trị.
+  const amountError = vndAmountError(selectedAmount, { min: 1000 });
+  const minutesFieldError = minutesError(selectedMinutes, 1);
+  const shownMinutes = isUsableNumber(selectedMinutes) ? selectedMinutes : 0;
 
   // Xử lý tạo và xác nhận nạp giờ
   const handleCreatePurchase = async () => {
     if (actorId == null || submitting) return;
-    const draft = pendingSale?.draft ?? (selectedAccount && {
-      accountId: selectedAccount.id,
-      minutes: selectedMinutes,
-      amount: selectedAmount,
-      paymentMethod,
-    });
+    let draft = pendingSale?.draft;
     if (!draft) {
-      message.error('Vui lòng chọn tài khoản khách hàng để nạp giờ!');
-      return;
+      if (!selectedAccount) {
+        message.error('Vui lòng chọn tài khoản khách hàng để nạp giờ!');
+        return;
+      }
+      const fieldError = amountError ?? minutesFieldError;
+      if (fieldError || !isUsableNumber(selectedAmount) || !isUsableNumber(selectedMinutes)) {
+        setShowErrors(true);
+        message.error(fieldError ?? VND_FORMAT_MESSAGE);
+        return;
+      }
+      draft = { accountId: selectedAccount.id, minutes: selectedMinutes, amount: selectedAmount, paymentMethod };
     }
     if (draft.minutes <= 0 || draft.amount <= 0) {
       message.error('Số phút nạp và số tiền phải lớn hơn 0!');
@@ -181,6 +190,7 @@ export const SellTimePage: React.FC = () => {
         // Reset về mặc định
         setSelectedAmount(50000);
         setSelectedMinutes(300);
+        setShowErrors(false);
       } else {
         setQrAttempt({ key: operationKey, confirmationStarted: false });
         setCreatedPurchase(purchase);
@@ -438,12 +448,10 @@ export const SellTimePage: React.FC = () => {
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[11px] text-mist block mb-1">Số tiền thanh toán (VNĐ):</label>
-                    <InputNumber
-                      min={1000}
-                      step={5000}
+                    <VndAmountInput
                       value={selectedAmount}
-                      formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-                      parser={(val) => Number(val?.replace(/\$\s?|(,*)/g, '') || 0)}
+                      error={amountError}
+                      showError={showErrors}
                       onChange={(val) => {
                         setIsCustomAmount(true);
                         handleCustomAmountChange(val);
@@ -454,10 +462,10 @@ export const SellTimePage: React.FC = () => {
 
                   <div>
                     <label className="text-[11px] text-mist block mb-1">Quy đổi số phút nạp:</label>
-                    <InputNumber
-                      min={1}
-                      step={15}
+                    <WholeNumberInput
                       value={selectedMinutes}
+                      error={minutesFieldError}
+                      showError={showErrors}
                       onChange={(val) => {
                         setIsCustomAmount(true);
                         handleCustomMinutesChange(val);
@@ -480,19 +488,19 @@ export const SellTimePage: React.FC = () => {
                 <div>
                   <span className="text-xs text-mist block">Khách được cộng thêm:</span>
                   <span className="font-heading font-black text-xl text-gold font-mono">
-                    +{formatMinutes(selectedMinutes)}
+                    +{formatMinutes(shownMinutes)}
                   </span>
                   <span className="text-[11px] text-mist/70 block">
-                    (Tương đương {Math.round(selectedMinutes / 2)} phút nếu chơi máy VIP 20k)
+                    (Tương đương {Math.round(shownMinutes / 2)} phút nếu chơi máy VIP 20k)
                   </span>
                 </div>
 
                 <div className="text-right">
                   <span className="text-xs text-mist block">Tổng tiền thu:</span>
                   <span className="font-heading font-black text-xl text-sand font-mono">
-                    {new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(
-                      selectedAmount
-                    )}
+                    {isUsableNumber(selectedAmount)
+                      ? new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(selectedAmount)
+                      : '—'}
                   </span>
                 </div>
               </div>
@@ -545,7 +553,7 @@ export const SellTimePage: React.FC = () => {
                 size="large"
                 loading={submitting}
                 onClick={handleCreatePurchase}
-                disabled={!pendingSale && (!selectedAccount || selectedAmount <= 0)}
+                disabled={!pendingSale && !selectedAccount}
                 className="w-full h-12 rounded-xl bg-gradient-to-r from-gold to-gold-dark hover:from-gold-light hover:to-gold text-midnight font-bold text-sm tracking-wide border-none shadow-[0_4px_20px_rgba(189,152,117,0.35)] cursor-pointer"
               >
                 {pendingSale ? 'TIẾP TỤC PHIẾU ĐANG XỬ LÝ' : paymentMethod === 'CASH' ? 'THU TIỀN MẶT & NẠP GIỜ NGAY' : 'TẠO MÃ VIETQR THANH TOÁN'}

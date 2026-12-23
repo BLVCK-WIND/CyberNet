@@ -6,7 +6,6 @@ import {
   Modal,
   Form,
   Input,
-  InputNumber,
   Select,
   App,
   Tooltip,
@@ -29,7 +28,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { computerApi } from '@/api/computerApi';
 import { zoneApi } from '@/api/zoneApi';
 import { ZoneBadge } from '@/components/common/ZoneBadge';
+import { VndAmountInput } from '@/components/common/VndAmountInput';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { vndFormRule, vndFromServer } from '@/utils/vndAmount';
 import type { ComputerResponse, ComputerStatus, CreateComputerRequest, UpdateComputerRequest } from '@/types/computer';
 import type { ZoneResponse } from '@/types/zone';
 
@@ -153,7 +154,7 @@ export const ManageComputersPage: React.FC = () => {
 
     // Default zone
     const defaultZone = zones[0]?.code || 'STANDARD';
-    const defaultPrice = zones[0]?.defaultPricePerHour || 10000;
+    const defaultPrice = vndFromServer(zones[0]?.defaultPricePerHour) || 10000;
 
     form.setFieldsValue({
       zone: defaultZone,
@@ -169,7 +170,8 @@ export const ManageComputersPage: React.FC = () => {
       code: comp.code,
       ipAddress: comp.ipAddress,
       zone: comp.zone,
-      pricePerHour: comp.pricePerHour,
+      // Giá từ server (10000.00) đi đường riêng, không qua parseVnd.
+      pricePerHour: vndFromServer(comp.pricePerHour),
       status: comp.status,
     });
     setIsModalOpen(true);
@@ -251,7 +253,7 @@ export const ManageComputersPage: React.FC = () => {
   const handleZoneChange = (zoneCode: string) => {
     const matchedZone = zoneMap.get(zoneCode.toUpperCase());
     if (matchedZone && matchedZone.defaultPricePerHour) {
-      form.setFieldsValue({ pricePerHour: Number(matchedZone.defaultPricePerHour) });
+      form.setFieldsValue({ pricePerHour: vndFromServer(matchedZone.defaultPricePerHour) });
     }
   };
 
@@ -652,16 +654,16 @@ export const ManageComputersPage: React.FC = () => {
           <Form.Item
             name="pricePerHour"
             label={<span className="text-sand font-medium">Đơn giá giờ chơi (VNĐ/giờ)</span>}
-            rules={[{ required: true, message: 'Vui lòng nhập đơn giá giờ!' }]}
+            required
+            validateTrigger="onBlur"
+            // Giới hạn cũ (min 1.000) nay báo lỗi thay vì tự nâng giá.
+            rules={[vndFormRule({
+              min: 1000,
+              emptyMessage: 'Vui lòng nhập đơn giá giờ!',
+              minMessage: 'Đơn giá giờ tối thiểu là 1.000đ.',
+            })]}
           >
-            <InputNumber<number>
-              min={1000}
-              step={1000}
-              style={{ width: '100%' }}
-              formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-              parser={(val) => (val ? Number(val.replace(/\$\s?|(,*)/g, '')) : 0)}
-              addonAfter="₫/h"
-            />
+            <VndAmountInput style={{ width: '100%' }} suffix="₫/h" />
           </Form.Item>
 
           {/* Trạng thái máy */}
