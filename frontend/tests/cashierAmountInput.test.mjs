@@ -9,6 +9,12 @@ import ts from 'typescript';
 // Pure helpers the forms may import are loaded from source instead of being mocked.
 const realModules = { '@/utils/vndAmount': '../src/utils/vndAmount.ts' };
 
+// The amount fields themselves are tested in vndAmountInput.test.mjs. Here they stand in as plain
+// components whose onChange receives what the real field reports: a number, null when empty, NaN when wrong.
+const VndAmountInput = function VndAmountInput() { return null; };
+const WholeNumberInput = function WholeNumberInput() { return null; };
+const amountFields = { '@/components/common/VndAmountInput': { VndAmountInput, WholeNumberInput } };
+
 function transpile(path) {
   return ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), {
     compilerOptions: { jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
@@ -18,13 +24,14 @@ function transpile(path) {
 async function load(path, mocks) {
   const context = createContext({});
   const module = new SourceTextModule(transpile(path), { context });
+  const available = { ...amountFields, ...mocks };
   await module.link(async (name) => {
     let exports;
     if (name in realModules) {
       exports = Object.entries(await import('data:text/javascript,' + encodeURIComponent(transpile(realModules[name]))));
     } else {
-      assert.ok(Object.hasOwn(mocks, name), 'Unexpected module dependency: ' + name);
-      exports = Object.entries(mocks[name]);
+      assert.ok(Object.hasOwn(available, name), 'Unexpected module dependency: ' + name);
+      exports = Object.entries(available[name]);
     }
     return new SyntheticModule(exports.map(([key]) => key), function () {
       for (const [key, value] of exports) this.setExport(key, value);
@@ -36,15 +43,28 @@ async function load(path, mocks) {
 
 function hooks() {
   const states = [];
+  const effects = [];
   let cursor = 0;
+  let effectCursor = 0;
   return {
     useState(initial) {
       const index = cursor++;
-      if (!(index in states)) states[index] = initial;
-      return [states[index], (value) => { states[index] = value; }];
+      if (!(index in states)) states[index] = typeof initial === 'function' ? initial() : initial;
+      return [states[index], (value) => {
+        states[index] = typeof value === 'function' ? value(states[index]) : value;
+      }];
+    },
+    useEffect(effect, deps) {
+      const index = effectCursor++;
+      const previous = effects[index];
+      if (!previous || !deps || deps.some((dep, i) => !Object.is(dep, previous[i]))) {
+        effects[index] = deps ?? [];
+        effect();
+      }
     },
     render(component, props) {
       cursor = 0;
+      effectCursor = 0;
       return component(props);
     },
   };
@@ -56,18 +76,32 @@ function textOf(node) {
   return React.isValidElement(node) ? textOf(node.props.children) : '';
 }
 
-function find(root, predicate) {
+function all(root, predicate) {
+  const found = [];
   const nodes = [root];
   while (nodes.length) {
     const node = nodes.pop();
     if (Array.isArray(node)) {
       nodes.push(...node);
     } else if (React.isValidElement(node)) {
-      if (predicate(node)) return node;
+      if (predicate(node)) found.push(node);
       nodes.push(node.props.children, node.props.footer);
     }
   }
-  assert.fail('Required control is missing');
+  return found;
+}
+
+function find(root, predicate) {
+  const [node] = all(root, predicate);
+  assert.ok(node, 'Required control is missing');
+  return node;
+}
+
+// The control right after a <label> with this text, whatever component it is.
+function labelled(root, text) {
+  const isLabel = (child) => React.isValidElement(child) && child.type === 'label' && textOf(child).includes(text);
+  const box = find(root, (node) => Array.isArray(node.props.children) && node.props.children.some(isLabel));
+  return box.props.children.find((child) => React.isValidElement(child) && !isLabel(child));
 }
 
 function icons(names) {
@@ -80,46 +114,92 @@ function notices() {
   return { messages, App: { useApp: () => ({ message, modal: { success() {} } }) } };
 }
 
+function saleHooks(submissions) {
+  return {
+    usePendingTimePurchase: () => null,
+    async submitTimePurchaseSale(_actorId, draft) {
+      submissions.push(draft);
+      return { purchase: { ...draft, id: 1, status: 'CONFIRMED', accountName: 'Khách POS', createdAt: '' } };
+    },
+    cancelTimePurchaseSale: () => assert.fail('Cancel is not part of this flow'),
+    confirmTimePurchaseWithRecovery: () => assert.fail('QR confirmation is not part of this flow'),
+    finishTimePurchaseSale() {},
+    invalidateTimePurchaseQueries: async () => {},
+  };
+}
+
+const customer = { id: 8, name: 'Khách POS', phone: '0900000008', remainingMinutes: 0 };
+
 async function sellTimeForm() {
   const react = hooks();
   const { App, messages } = notices();
   const submissions = [];
   const InputNumber = function InputNumber() { return null; };
   const { SellTimeModal } = await load('../src/features/staff/components/SellTimeModal.tsx', {
-    react: { default: React, useState: react.useState, useEffect() {} },
+    react: { default: React, useState: react.useState, useEffect: react.useEffect },
     'react/jsx-runtime': jsxRuntime,
     antd: { Modal: 'test-modal', Button: 'test-button', Tag: 'span', InputNumber, App },
     'lucide-react': icons('ClockPlus Coins QrCode Banknote CheckCircle2 Printer User ShieldCheck Monitor UserPlus'),
     '@tanstack/react-query': { useQueryClient: () => ({}) },
     dayjs: { default: () => ({ format: () => '' }) },
     '@/components/common/CustomerSelect': { CustomerSelect: () => null },
-    '@/hooks/useAccountDirectory': {
-      useCustomerAccount: () => ({ data: { id: 8, name: 'Khách POS', phone: '0900000008', remainingMinutes: 0 } }),
-    },
+    '@/hooks/useAccountDirectory': { useCustomerAccount: () => ({ data: customer }) },
     '@/store/authStore': { useAuthStore: (select) => select({ user: { id: 4 } }) },
     '@/utils/apiError': { getApiErrorMessage: (error, fallback) => error?.message ?? fallback },
     '@/components/ui/GlassCard': { GlassCard: 'div' },
     '@/components/common/ZoneBadge': { ZoneBadge: () => null },
     './RegisterCustomerModal': { RegisterCustomerModal: () => null },
-    '../hooks/useTimePurchaseSale': {
-      usePendingTimePurchase: () => null,
-      async submitTimePurchaseSale(_actorId, draft) {
-        submissions.push(draft);
-        return { purchase: { ...draft, id: 1, status: 'CONFIRMED', accountName: 'Khách POS' } };
-      },
-      cancelTimePurchaseSale: () => assert.fail('Cancel is not part of this flow'),
-      confirmTimePurchaseWithRecovery: () => assert.fail('QR confirmation is not part of this flow'),
-      finishTimePurchaseSale() {},
-      invalidateTimePurchaseQueries: async () => {},
-    },
+    '../hooks/useTimePurchaseSale': saleHooks(submissions),
   });
   const props = { open: true, initialAccountId: 8, targetComputer: null, onClose() {}, onSuccess() {} };
   const render = () => react.render(SellTimeModal, props);
   return {
     messages,
     submissions,
-    amountInput: () => find(render(), (node) => node.type === InputNumber && node.props.addonAfter === 'đ'),
+    amountInput: () => find(render(), (node) => [node.props.suffix, node.props.addonAfter].includes('đ')),
+    minutesInput: () => find(render(), (node) => [node.props.suffix, node.props.addonAfter].includes('phút')),
     submit: () => find(render(), (node) => node.type === 'test-button' && node.props.type === 'primary').props.onClick(),
+  };
+}
+
+async function sellTimePage() {
+  const react = hooks();
+  const { App, messages } = notices();
+  const submissions = [];
+  const InputNumber = function InputNumber() { return null; };
+  const dayjs = Object.assign(() => ({ fromNow: () => '', format: () => '' }), { extend() {}, locale() {} });
+  const { SellTimePage } = await load('../src/features/staff/pages/SellTimePage.tsx', {
+    react: { default: React, useState: react.useState, useEffect: react.useEffect },
+    'react/jsx-runtime': jsxRuntime,
+    antd: { Button: 'test-button', Tag: 'span', Skeleton: 'div', InputNumber, App, Modal: 'test-modal' },
+    'lucide-react': icons('Coins QrCode Banknote User RefreshCw Monitor Calendar Check X UserPlus'),
+    '@tanstack/react-query': {
+      useQuery: () => ({ data: undefined, isLoading: false, isFetching: false, refetch() {} }),
+      useQueryClient: () => ({}),
+    },
+    dayjs: { default: dayjs },
+    'dayjs/plugin/relativeTime': { default: {} },
+    'dayjs/locale/vi': {},
+    '@/utils/vietnamTime': { vietnamTimestamp: (value) => value },
+    '@/api/timePurchaseApi': { timePurchaseApi: {} },
+    '@/api/sessionApi': { sessionApi: {} },
+    '@/api/orderApi': { orderApi: {} },
+    '@/components/common/CustomerSelect': { CustomerSelect: () => null },
+    '@/hooks/useAccountDirectory': { useCustomerAccount: () => ({ data: customer }) },
+    '@/store/authStore': { useAuthStore: (select) => select({ user: { id: 4 } }) },
+    '@/utils/apiError': { getApiErrorMessage: (error, fallback) => error?.message ?? fallback },
+    '@/components/ui/GlassCard': { GlassCard: 'div' },
+    '../components/RegisterCustomerModal': { RegisterCustomerModal: () => null },
+    '../hooks/useTimePurchaseSale': saleHooks(submissions),
+    '@/hooks/useDocumentTitle': { useDocumentTitle() {} },
+  });
+  const render = () => react.render(SellTimePage, {});
+  return {
+    messages,
+    submissions,
+    amountInput: () => labelled(render(), 'Số tiền thanh toán'),
+    minutesInput: () => labelled(render(), 'Quy đổi số phút'),
+    submit: () => find(render(), (node) => node.type === 'test-button' && node.props.size === 'large').props.onClick(),
   };
 }
 
@@ -150,7 +230,7 @@ async function registrationForm() {
   });
   const props = { open: true, onCancel() {}, onSuccess() {} };
   const render = () => react.render(RegisterCustomerModal, props);
-  const depositInput = () => find(render(), (node) => node.type === Input && node.props.type === 'number');
+  const depositInput = () => find(render(), (node) => /Nhập số tiền nạp/.test(node.props.placeholder ?? ''));
   return {
     messages,
     registrations,
@@ -159,29 +239,94 @@ async function registrationForm() {
       find(render(), (node) => node.props.id === 'reg-phone').props.onChange({ target: { value: phone } });
       find(render(), (node) => node.props.id === 'reg-name').props.onChange({ target: { value: name } });
       find(render(), (node) => node.type === 'button' && textOf(node).includes('Số khác')).props.onClick();
-      depositInput().props.onChange({ target: { value: deposit } });
+      depositInput().props.onChange(deposit);
     },
     submit: () => find(render(), (node) => node.type === 'form').props.onSubmit({ preventDefault() {} }),
   };
 }
 
-test('POS sale keeps a typed fractional amount unchanged, flags it and does not submit it', async () => {
+// A stand-in for antd Form: it keeps the values Form.Item would hold and runs the rules on submit.
+async function itemForm(item) {
+  const react = hooks();
+  const { App, messages } = notices();
+  const store = {};
+  const saved = [];
+  let tree = null;
+  const FormItem = function FormItem() { return null; };
+  const form = {
+    setFieldsValue: (values) => Object.assign(store, values),
+    setFieldValue: (name, value) => { store[name] = value; },
+    resetFields: () => { for (const name of Object.keys(store)) delete store[name]; },
+    getFieldValue: (name) => store[name],
+    async validateFields() {
+      const errorFields = [];
+      for (const field of all(tree, (node) => node.type === FormItem && typeof node.props.name === 'string')) {
+        const value = store[field.props.name];
+        for (const rule of field.props.rules ?? []) {
+          let error = null;
+          if (rule.required && (value == null || value === '')) error = rule.message;
+          else if (rule.validator) await rule.validator(rule, value).catch((e) => { error = e.message; });
+          else if (rule.type === 'number' && typeof value !== 'number') error = rule.message;
+          else if (rule.min != null && typeof value === 'number' && value < rule.min) error = rule.message;
+          if (error) { errorFields.push({ name: [field.props.name], errors: [error] }); break; }
+        }
+      }
+      if (errorFields.length) throw { errorFields };
+      return { ...store };
+    },
+  };
+  const Form = Object.assign(function Form() { return null; }, { Item: FormItem, useForm: () => [form] });
+  const InputNumber = function InputNumber() { return null; };
+  const Input = function Input() { return null; };
+  const { ItemFormModal } = await load('../src/features/admin/components/ItemFormModal.tsx', {
+    react: { default: { ...React, useRef: () => ({ current: null }) }, useState: react.useState, useEffect: react.useEffect },
+    'react/jsx-runtime': jsxRuntime,
+    antd: {
+      Modal: 'test-modal', Form, Input, InputNumber, Select: 'test-select', Switch: 'test-switch',
+      Button: 'test-button', App, Spin: 'test-spin',
+    },
+    'lucide-react': icons('Utensils Coffee Sparkles Gamepad2 UploadCloud Image X AlertCircle'),
+    '@/api/itemApi': {
+      itemApi: {
+        async updateItem(id, payload) { saved.push({ id, payload }); return { id, ...payload }; },
+        async createItem(payload) { saved.push({ payload }); return { id: 99, ...payload }; },
+        uploadItemImage: () => assert.fail('No upload in this flow'),
+      },
+    },
+  });
+  const props = { open: true, item, onClose() {}, onSuccess() {} };
+  const render = () => { tree = react.render(ItemFormModal, props); return tree; };
+  render();
+  return {
+    messages,
+    saved,
+    store,
+    priceField: () => find(render(), (node) => node.type === FormItem && node.props.name === 'price'),
+    // What Form.Item stores when the price field reports a value.
+    enterPrice: (value) => { store.price = value; },
+    save: async () => {
+      await find(render(), (node) => node.type === 'test-button' && textOf(node).includes(item ? 'Lưu Thay Đổi' : 'Mở Bán')).props.onClick();
+    },
+  };
+}
+
+const NOT_A_WHOLE_NUMBER = /số nguyên/;
+
+test('POS sale flags an amount typed wrongly and does not submit it', async () => {
   const form = await sellTimeForm();
-  form.amountInput().props.onChange(10000.5);
-  assert.equal(form.amountInput().props.value, 10000.5, 'The typed amount must not be changed');
-  assert.equal(form.amountInput().props.precision, undefined, 'precision={0} rounds 10000.5 to 10001 on blur');
+  form.amountInput().props.onChange(Number.NaN);
 
   await form.submit();
-  assert.deepEqual(form.submissions, [], 'A fractional amount must not reach the API');
-  assert.match(form.messages.error.join('\n'), /số nguyên/);
-  assert.equal(form.amountInput().props.status, 'error');
-  assert.equal(form.amountInput().props.value, 10000.5);
+  assert.deepEqual(form.submissions, [], 'A wrong amount must not reach the API');
+  assert.match(form.messages.error.join('\n'), NOT_A_WHOLE_NUMBER);
+  assert.match(form.amountInput().props.error ?? '', NOT_A_WHOLE_NUMBER);
+  assert.equal(form.amountInput().props.showError, true);
 });
 
 test('POS sale submits a whole amount unchanged', async () => {
   const form = await sellTimeForm();
   form.amountInput().props.onChange(30000);
-  assert.equal(form.amountInput().props.status, undefined);
+  assert.equal(form.amountInput().props.error ?? null, null);
   await form.submit();
   assert.equal(form.submissions.length, 1);
   assert.equal(form.submissions[0].amount, 30000);
@@ -189,23 +334,143 @@ test('POS sale submits a whole amount unchanged', async () => {
   assert.deepEqual(form.messages.error, []);
 });
 
-test('registration keeps a typed fractional deposit, flags it and does not submit it', async () => {
+test('POS sale tells an empty amount apart from a wrong one and sends neither', async () => {
+  const form = await sellTimeForm();
+  form.amountInput().props.onChange(null);
+  await form.submit();
+  assert.deepEqual(form.submissions, []);
+  assert.match(form.messages.error.join('\n'), /Vui lòng nhập số tiền/);
+  assert.doesNotMatch(form.messages.error.join('\n'), NOT_A_WHOLE_NUMBER);
+});
+
+test('POS sale keeps the 1.000đ minimum as a message instead of raising the amount', async () => {
+  const form = await sellTimeForm();
+  form.amountInput().props.onChange(500);
+  await form.submit();
+  assert.deepEqual(form.submissions, [], '500đ must not be sent');
+  assert.match(form.messages.error.join('\n'), /tối thiểu là 1\.000đ/);
+  assert.equal(form.amountInput().props.value, 500, 'The amount must not be changed behind the cashier');
+});
+
+test('POS sale keeps the 15-minute minimum as a message instead of raising the minutes', async () => {
+  const form = await sellTimeForm();
+  form.minutesInput().props.onChange(10);
+  await form.submit();
+  assert.deepEqual(form.submissions, [], '10 minutes must not be sent');
+  assert.match(form.messages.error.join('\n'), /tối thiểu là 15/);
+  assert.equal(form.minutesInput().props.value, 10);
+  assert.equal(form.amountInput().props.value, 1667, 'The amount follows the typed minutes, not a raised 15');
+});
+
+test('POS page keeps the 1.000đ minimum as a message', async () => {
+  const page = await sellTimePage();
+  page.amountInput().props.onChange(500);
+  await page.submit();
+  assert.deepEqual(page.submissions, []);
+  assert.match(page.messages.error.join('\n'), /tối thiểu là 1\.000đ/);
+});
+
+test('POS page keeps the 1-minute minimum as a message', async () => {
+  const page = await sellTimePage();
+  page.minutesInput().props.onChange(0);
+  await page.submit();
+  assert.deepEqual(page.submissions, []);
+  assert.match(page.messages.error.join('\n'), /tối thiểu là 1\b/);
+});
+
+test('POS page tells empty and wrong amounts apart and sends neither', async () => {
+  const page = await sellTimePage();
+  page.amountInput().props.onChange(null);
+  await page.submit();
+  page.amountInput().props.onChange(Number.NaN);
+  await page.submit();
+  assert.deepEqual(page.submissions, []);
+  const [empty, wrong] = page.messages.error;
+  assert.match(empty, /Vui lòng nhập số tiền/);
+  assert.match(wrong, NOT_A_WHOLE_NUMBER);
+});
+
+test('POS page submits a whole amount unchanged', async () => {
+  const page = await sellTimePage();
+  page.amountInput().props.onChange(30000);
+  await page.submit();
+  assert.equal(page.submissions.length, 1);
+  assert.equal(page.submissions[0].amount, 30000);
+  assert.equal(page.submissions[0].minutes, 180);
+});
+
+test('registration flags a deposit typed wrongly and does not submit it', async () => {
   const form = await registrationForm();
-  form.fill({ phone: '0912345678', name: 'Khách Nạp Lẻ', deposit: '10000.50' });
+  form.fill({ phone: '0912345678', name: 'Khách Nạp Lẻ', deposit: Number.NaN });
 
   await form.submit();
-  assert.deepEqual(form.registrations, [], 'A fractional deposit must not be truncated and sent');
-  assert.match(form.messages.warning.join('\n'), /số nguyên/);
-  assert.equal(form.depositInput().props.status, 'error');
-  assert.equal(form.depositInput().props.value, '10000.50');
+  assert.deepEqual(form.registrations, [], 'A wrong deposit must not be sent');
+  assert.match(form.messages.warning.join('\n'), NOT_A_WHOLE_NUMBER);
+  assert.match(form.depositInput().props.error ?? '', NOT_A_WHOLE_NUMBER);
+  assert.equal(form.depositInput().props.showError, true);
 });
 
 test('registration submits a whole custom deposit unchanged', async () => {
   const form = await registrationForm();
-  form.fill({ phone: '0912345678', name: 'Khách Nạp Chẵn', deposit: '30000' });
-  assert.equal(form.depositInput().props.status, undefined);
+  form.fill({ phone: '0912345678', name: 'Khách Nạp Chẵn', deposit: 30000 });
+  assert.equal(form.depositInput().props.error ?? null, null);
   await form.submit();
   assert.equal(form.registrations.length, 1);
   assert.equal(form.registrations[0].initialDeposit, 30000);
   assert.deepEqual(form.messages.warning, []);
+});
+
+test('registration accepts 12.000đ: there is no multiple-of-5.000 rule', async () => {
+  const form = await registrationForm();
+  form.fill({ phone: '0912345670', name: 'Khách Nạp 12k', deposit: 12000 });
+  await form.submit();
+  assert.equal(form.registrations.length, 1);
+  assert.equal(form.registrations[0].initialDeposit, 12000);
+});
+
+test('registration tells an empty deposit apart from a small one and sends neither', async () => {
+  const empty = await registrationForm();
+  empty.fill({ phone: '0912345671', name: 'Khách Trống', deposit: null });
+  await empty.submit();
+  assert.deepEqual(empty.registrations, []);
+  assert.match(empty.messages.warning.join('\n'), /Vui lòng nhập số tiền/);
+
+  const small = await registrationForm();
+  small.fill({ phone: '0912345672', name: 'Khách Ít', deposit: 5000 });
+  await small.submit();
+  assert.deepEqual(small.registrations, []);
+  assert.match(small.messages.warning.join('\n'), /tối thiểu là 10\.000/);
+});
+
+test('opening a saved item and saving it again keeps its price', async () => {
+  // A JSON number, as the API sends 10000.00, and a string, in case a proxy or cache ever sends one.
+  for (const price of [10000, '10000.00']) {
+    const form = await itemForm({ id: 3, name: 'Mì tôm', type: 'FOOD', price, available: true, imageUrl: '' });
+    assert.equal(form.priceField().props.children.type, VndAmountInput);
+    await form.save();
+    assert.deepEqual(form.messages.error, []);
+    assert.equal(form.saved.length, 1, `price ${JSON.stringify(price)} must save`);
+    assert.equal(form.saved[0].id, 3);
+    assert.equal(form.saved[0].payload.price, 10000);
+  }
+});
+
+test('item price: empty and wrong are told apart and neither is saved; 0 is still allowed', async () => {
+  const cases = [[null, /Vui lòng nhập giá bán/], [Number.NaN, NOT_A_WHOLE_NUMBER]];
+  for (const [value, expected] of cases) {
+    const form = await itemForm(null);
+    form.store.name = 'Món thử';
+    form.enterPrice(value);
+    await form.save();
+    assert.deepEqual(form.saved, [], `${value} must not be saved`);
+    const rule = form.priceField().props.rules.find((r) => r.validator);
+    const error = await rule.validator(rule, value).then(() => null, (e) => e.message);
+    assert.match(error ?? '', expected);
+  }
+  const free = await itemForm(null);
+  free.store.name = 'Nước lọc miễn phí';
+  free.enterPrice(0);
+  await free.save();
+  assert.equal(free.saved.length, 1);
+  assert.equal(free.saved[0].payload.price, 0);
 });
