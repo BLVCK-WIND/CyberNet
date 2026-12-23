@@ -82,6 +82,25 @@ class BillingEdgeCasesIntegrationTest {
     }
 
     @Test
+    void aFractionalCashPurchaseIsRejectedBeforeSaving() throws Exception {
+        MvcResult creation = createPurchase("10000.50", "CASH");
+        assertEquals(400, creation.getResponse().getStatus(), () -> "VND has no minor unit, but POST returned "
+                + creation.getResponse().getStatus() + " and saved " + purchases.findByAccountIdOrderByCreatedAtDesc(customer.getId())
+                        .stream().map(p -> "#" + p.getId() + " " + p.getAmount() + " " + p.getStatus()).toList());
+        assertEquals("VALIDATION_ERROR", JsonPath.read(creation.getResponse().getContentAsString(), "$.errorCode"));
+        assertTrue(purchases.findByAccountIdOrderByCreatedAtDesc(customer.getId()).isEmpty());
+    }
+
+    @Test
+    void aWholeAmountWrittenWithTrailingZerosStillGetsAQuote() throws Exception {
+        MvcResult creation = createPurchase("10000.00", "QR");
+        assertEquals(201, creation.getResponse().getStatus());
+        mvc.perform(get("/api/time-purchases/{id}/vietqr", readId(creation)).header("Authorization", staffToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.amount").value("10000"));
+    }
+
+    @Test
     void retriesAndCancellationDoNotDuplicateBalanceOrRevenue() throws Exception {
         LocalDate start = LocalDate.now(CAFE_ZONE).minusDays(1);
         LocalDate end = start.plusDays(2);
