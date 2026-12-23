@@ -4,6 +4,7 @@ import { orderApi } from '@/api/orderApi';
 import { timePurchaseApi } from '@/api/timePurchaseApi';
 import type { CreateTimePurchaseRequest } from '@/types/timePurchase';
 import { invalidateAccountQueries } from '@/utils/accountQueries';
+import { isWholeVnd, WHOLE_VND_MESSAGE } from '@/utils/vndAmount';
 
 interface SaleAttempt {
   key: string;
@@ -119,6 +120,7 @@ export async function submitTimePurchaseSale(
     throw new Error('Trạng thái giao dịch đã thay đổi. Vui lòng kiểm tra lại trước khi tiếp tục.');
   }
   const attempt = pending ?? { key: createOperationKey(), draft };
+  if (!isWholeVnd(attempt.draft.amount)) throw new Error(WHOLE_VND_MESSAGE);
   if (!pending) saveAttempt(actorId, attempt);
 
   const purchase = await createOrReadPurchase(actorId, attempt);

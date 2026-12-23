@@ -57,6 +57,8 @@ public class TimePurchaseService {
         if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0) {
             throw new IllegalArgumentException("Số tiền thanh toán phải lớn hơn 0!");
         }
+        // Reject before saving: a fractional QR purchase would stay PENDING with no usable quote.
+        VndAmount.requireWhole(request.getAmount());
         if (request.getPaymentMethod() == null) {
             throw new IllegalArgumentException("Phương thức thanh toán không được để trống (chọn QR hoặc CASH)!");
         }

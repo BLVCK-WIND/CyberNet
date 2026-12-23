@@ -1,4 +1,5 @@
 import { invalidateAccountQueries } from '@/utils/accountQueries';
+import { isWholeVnd, WHOLE_VND_MESSAGE } from '@/utils/vndAmount';
 import React, { useState } from 'react';
 import { Modal, Input, Button, Checkbox, App, Tag, Radio } from 'antd';
 import {
@@ -50,7 +51,9 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
   const [submitting, setSubmitting] = useState(false);
 
   // Tính số phút chuẩn Standard cơ sở (10k = 60 phút)
-  const currentDeposit = isCustomAmount ? (parseInt(customAmountInput, 10) || 0) : depositAmount;
+  // Number, not parseInt: parseInt would silently send 10000.50 as 10000.
+  const currentDeposit = isCustomAmount ? (Number(customAmountInput) || 0) : depositAmount;
+  const depositIsWhole = isWholeVnd(currentDeposit);
   const standardMinutes = Math.floor((currentDeposit * 60) / 10000);
   const standardHours = (standardMinutes / 60).toFixed(1);
 
@@ -90,6 +93,11 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
 
     if (!cleanName || cleanName.length < 2) {
       message.warning('Vui lòng nhập họ và tên khách hàng (tối thiểu 2 ký tự)!');
+      return;
+    }
+
+    if (!depositIsWhole) {
+      message.warning(WHOLE_VND_MESSAGE);
       return;
     }
 
@@ -358,10 +366,14 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
                   step={5000}
                   placeholder="Nhập số tiền nạp (VD: 30000, 70000...)"
                   value={customAmountInput}
+                  status={depositIsWhole ? undefined : 'error'}
                   onChange={(e) => setCustomAmountInput(e.target.value)}
                   className="bg-midnight/70 text-sand border-gold/40 hover:border-gold focus:border-gold h-10 text-sm font-mono rounded-xl"
                   suffix={<span className="text-xs text-gold font-bold">VNĐ</span>}
                 />
+                {!depositIsWhole && (
+                  <span role="alert" className="text-[11px] text-danger block mt-1">{WHOLE_VND_MESSAGE}</span>
+                )}
               </div>
             )}
           </div>

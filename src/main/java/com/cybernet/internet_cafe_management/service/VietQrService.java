@@ -78,7 +78,7 @@ public class VietQrService {
         }
 
         BigDecimal wholeAmount = amount.stripTrailingZeros();
-        if (wholeAmount.signum() <= 0 || wholeAmount.scale() > 0
+        if (wholeAmount.signum() <= 0 || !VndAmount.isWhole(amount)
                 || wholeAmount.precision() - wholeAmount.scale() > 13) {
             throw new DomainException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR,
                     "Số tiền VietQR phải là số nguyên dương và tối đa 13 chữ số.");
