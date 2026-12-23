@@ -1,5 +1,43 @@
 # 📒 Nhật ký học tập & phát triển — Dự án CyberNet
 
+### 23/12/2026 — Từ chối số tiền VNĐ lẻ khi nạp giờ và đăng ký kèm nạp
+
+Nhánh `fix/v1-vietqr-integer-amount`, commit trên máy, **chưa push**.
+
+| Commit | Nội dung |
+|---|---|
+| `6619995` | `test`: tái hiện lỗi. Nạp `10000.50` bằng CASH và QR đều được lưu, phiếu QR kẹt `PENDING_PAYMENT` vì mã VietQR trả `400`. Đăng ký kèm nạp `10000.50` lưu tài khoản và phiếu `CONFIRMED`. Ô tiền POS gửi `10000.5` lên API. Form đăng ký cắt `10000.50` thành `10000` mà không báo. |
+| `7822840` | `fix`: helper chung `VndAmount` chặn số lẻ trước khi lưu, trả `400 VALIDATION_ERROR` cho mọi phương thức thanh toán. `10000.00` vẫn hợp lệ. VietQR dùng cùng kiểm tra. POS và form đăng ký đánh dấu ô lỗi và không gửi. |
+
+- **Nguyên nhân.** `CreateTimePurchaseRequest` cho phép 2 chữ số lẻ (`@Digits(fraction = 2)`) và `TimePurchaseService` lưu ngay. Chỉ `VietQrService` kiểm tra số nguyên, lúc tạo mã, khi phiếu đã lưu. `AccountService.registerCustomerWithDeposit` không kiểm tra. Form đăng ký dùng `parseInt`.
+- **Không dùng `@Digits(fraction = 0)`.** Hibernate Validator 9.1.3 không bỏ số 0 cuối của `BigDecimal` (đã xem bytecode `DigitsValidatorForNumber`), nên sẽ từ chối cả `10000.00`.
+- **Không dùng `precision={0}` trên ô tiền POS.** Chạy thử hàm của `@rc-component/input-number`: `10000.50` bị làm tròn thành `10001` khi rời ô. Thay vào đó, ô giữ nguyên số đã gõ, hiện lỗi và không gửi.
+- **Chỗ ghi `time_purchases.amount`.** Chỉ có `TimePurchaseService` (tạo phiếu) và `AccountService` (đăng ký kèm nạp), cả hai đã chặn. Xác nhận, hủy, migration V1–V17, seed và fixture e2e không ghi cột này.
+
+**Đã xác minh (có lệnh và kết quả)**
+
+- `SELECT COUNT(*)` chỉ đọc trên `tiemnet_db`: 0 phiếu nạp có số lẻ (0 đang `PENDING_PAYMENT`), 0 món có giá lẻ, 0 đơn có tổng lẻ.
+- Trước khi sửa, các test mới đều đỏ đúng lý do. Hai test giữ cho `10000.00` vẫn hợp lệ thì xanh. Frontend đỏ 3/12.
+- Sau khi sửa, trên MySQL 8.0.46 thử: Maven `verify` đạt 226/228. Ngày 16/12 là 221/224, nay thêm 4 test mới và ca VietQR đã xanh. Chỉ còn 2 ca cũ: báo cáo món và lịch sử máy. Frontend đạt 80/82, chỉ còn 2 ca cũ (refresh `503`, Clipboard). Lint 22 cảnh báo và 0 lỗi, build đạt.
+- HTTP với jar profile `prod` trên DB thử, đạt 7/7. Đăng ký kèm nạp `10000.50` (CASH và QR) và nạp giờ `10000.50` (CASH và QR) đều trả `400 VALIDATION_ERROR`. Đăng ký `50000.00` trả `201` với 300 phút. Nạp QR `10000.00` trả `201`, mã VietQR trả `200` với `amount` là `"10000"`. Kiểm tra DB sau đó: không có tài khoản nào cho SĐT bị từ chối, chỉ có 2 phiếu hợp lệ, 0 phiếu lẻ.
+
+**Chưa xác minh**
+
+- CI chưa chạy vì nhánh chưa push.
+- Chưa thử trên trình duyệt thật. Phần giao diện được kiểm bằng test render component.
+
+**Lỗi còn mở theo thứ tự người dùng chốt ngày 23/12.** Chi tiết trong backlog trên máy (`.claude/tmp/backlog.md`).
+
+1. S4: đăng ký kèm nạp bằng QR phải chờ xác nhận tiền về rồi mới cộng giờ và ghi doanh thu. PR riêng.
+2. C1: cộng giờ cho phiên không qua phiếu nạp.
+3. C2: giới hạn số lần đăng nhập.
+4. Refresh gặp `503` làm mất đăng nhập, cùng với POS trả `401` khi DB gián đoạn.
+5. VietQR cho đơn món có số tiền lẻ. PR riêng.
+6. Báo cáo món tách hai dòng sau khi đổi tên.
+7. Lịch sử máy cũ thiếu phiên sau khi chuyển máy.
+8. Thiếu Clipboard API trên HTTP LAN.
+9. `SCHEMA_SKELETON.md` thiếu bảng V16/V17.
+
 ### 16/12/2026 — Tổng kết phiên: hợp đồng lỗi HTTP, CLAUDE.md và dọn tài nguyên thử
 
 **Đã làm**

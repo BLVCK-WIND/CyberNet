@@ -18,6 +18,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/utils/apiError';
+import { isWholeVnd, WHOLE_VND_MESSAGE } from '@/utils/vndAmount';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ZoneBadge } from '@/components/common/ZoneBadge';
 import { RegisterCustomerModal } from './RegisterCustomerModal';
@@ -139,6 +140,10 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
     }
     if (draft.minutes <= 0 || draft.amount <= 0) {
       message.error('Số phút nạp và số tiền phải lớn hơn 0!');
+      return;
+    }
+    if (!isWholeVnd(draft.amount)) {
+      message.error(WHOLE_VND_MESSAGE);
       return;
     }
 
@@ -418,10 +423,12 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
                   <span className="text-[10px] text-mist block mb-1">Số tiền khách đưa (VNĐ):</span>
+                  {/* No precision={0}: it would round 10000.50 to 10001 on blur instead of telling the cashier. */}
                   <InputNumber
                     min={1000}
                     step={5000}
                     value={selectedAmount}
+                    status={isWholeVnd(selectedAmount) ? undefined : 'error'}
                     formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
                     parser={(val) => Number(val?.replace(/\$\s?|(,*)/g, '') || 0)}
                     onChange={(val) => {
@@ -431,6 +438,9 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
                     className="w-full rounded-lg text-xs"
                     addonAfter="đ"
                   />
+                  {!isWholeVnd(selectedAmount) && (
+                    <span role="alert" className="text-[10px] text-danger block mt-1">{WHOLE_VND_MESSAGE}</span>
+                  )}
                 </div>
                 <div>
                   <span className="text-[10px] text-mist block mb-1">Quy đổi số phút:</span>

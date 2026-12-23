@@ -1164,7 +1164,7 @@ Trên POS, đóng cửa sổ VietQR vẫn cho phép tiếp tục cùng phiếu. 
 }
 ```
 - **Mã lỗi có thể gặp:**
-  - `400 VALIDATION_ERROR`: `minutes` hoặc `amount` $\le 0$.
+  - `400 VALIDATION_ERROR`: `minutes` hoặc `amount` $\le 0$, hoặc `amount` có phần lẻ (VNĐ không có đơn vị lẻ: `10000.00` hợp lệ, `10000.50` bị từ chối và không lưu phiếu). Áp dụng cho cả `CASH` và `QR`.
   - `404 NOT_FOUND`: Khách không tồn tại.
 
 ---

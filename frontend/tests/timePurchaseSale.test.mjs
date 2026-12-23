@@ -12,6 +12,15 @@ const { outputText } = ts.transpileModule(source, { compilerOptions: {
 const cashier = 4;
 const draft = { accountId: 8, minutes: 60, amount: 10000, paymentMethod: 'CASH' };
 
+// Pure helpers the hook may import are loaded from source instead of being mocked.
+const realModules = { '@/utils/vndAmount': '../src/utils/vndAmount.ts' };
+async function loadRealModule(path) {
+  const code = ts.transpileModule(readFileSync(new URL(path, import.meta.url), 'utf8'), { compilerOptions: {
+    module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022,
+  } }).outputText;
+  return import('data:text/javascript,' + encodeURIComponent(code));
+}
+
 async function fixture() {
   const store = new Map();
   const window = Object.assign(new EventTarget(), {
@@ -78,8 +87,8 @@ async function fixture() {
     '@/utils/accountQueries': { invalidateAccountQueries: () => Promise.resolve() },
   };
   const module = new SourceTextModule(outputText, { context });
-  await module.link((name) => {
-    const exports = mocks[name];
+  await module.link(async (name) => {
+    const exports = name in realModules ? await loadRealModule(realModules[name]) : mocks[name];
     return new SyntheticModule(Object.keys(exports), function () {
       for (const [key, value] of Object.entries(exports)) this.setExport(key, value);
     }, { context });
@@ -111,6 +120,16 @@ test('a lost create response reuses the saved UUID and original sale details', a
 
   await pos.submitTimePurchaseSale(cashier, draft);
   assert.equal(pos.purchases.size, 2);
+});
+
+test('a fractional amount is rejected before a sale attempt is saved or sent', async () => {
+  const pos = await fixture();
+  for (const paymentMethod of ['CASH', 'QR']) {
+    await assert.rejects(pos.submitTimePurchaseSale(cashier, { ...draft, amount: 10000.5, paymentMethod }), /số nguyên/);
+  }
+  assert.equal(pos.usePendingTimePurchase(cashier), null);
+  assert.deepEqual(pos.requests, []);
+  assert.equal(pos.purchases.size, 0);
 });
 
 test('if confirmation commits before the response is lost, reconciliation returns the server receipt', async () => {

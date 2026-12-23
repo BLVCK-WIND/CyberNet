@@ -98,6 +98,7 @@ public class AccountService {
      */
     @Transactional
     public RegisterCustomerResponse registerCustomerWithDeposit(RegisterCustomerWithDepositRequest request, Long staffId) {
+        VndAmount.requireWhole(request.getInitialDeposit());
         String cleanPhone = request.getPhone().trim();
         if (accountRepository.existsByPhone(cleanPhone)) {
             throw new IllegalArgumentException("Số điện thoại này đã được đăng ký trong hệ thống!");

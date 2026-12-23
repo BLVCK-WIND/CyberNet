@@ -175,6 +175,56 @@ public class CustomerRegistrationWithDepositIntegrationTest {
     }
 
     @Test
+    @DisplayName("TC-REG-6: Tiền nạp lần đầu có phần lẻ bị từ chối 400, không lưu tài khoản và phiếu nạp")
+    void testRegisterCustomer_Fails_WhenDepositHasFraction() throws Exception {
+        for (TimePurchase.PaymentMethod method : TimePurchase.PaymentMethod.values()) {
+            String testPhone = uniquePhone();
+            long purchasesBefore = timePurchaseRepository.count();
+            RegisterCustomerWithDepositRequest request = RegisterCustomerWithDepositRequest.builder()
+                    .phone(testPhone)
+                    .name("Khách Nạp Lẻ")
+                    .initialDeposit(new BigDecimal("10000.50"))
+                    .paymentMethod(method)
+                    .build();
+
+            mockMvc.perform(post("/api/accounts/register-with-deposit")
+                            .header("Authorization", "Bearer " + staffToken)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(request)))
+                    .andExpect(status().isBadRequest())
+                    .andExpect(jsonPath("$.errorCode").value("VALIDATION_ERROR"));
+
+            assertThat(accountRepository.findByPhone(testPhone)).as("account saved for %s", method).isEmpty();
+            assertThat(timePurchaseRepository.count()).as("purchase saved for %s", method).isEqualTo(purchasesBefore);
+        }
+    }
+
+    @Test
+    @DisplayName("TC-REG-7: Số nguyên viết kèm số 0 thập phân (50000.00) vẫn hợp lệ")
+    @Transactional
+    void testRegisterCustomer_AcceptsWholeDepositWithTrailingZeros() throws Exception {
+        String testPhone = uniquePhone();
+        RegisterCustomerWithDepositRequest request = RegisterCustomerWithDepositRequest.builder()
+                .phone(testPhone)
+                .name("Khách Nạp Chẵn")
+                .initialDeposit(new BigDecimal("50000.00"))
+                .paymentMethod(TimePurchase.PaymentMethod.CASH)
+                .build();
+
+        mockMvc.perform(post("/api/accounts/register-with-deposit")
+                        .header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.account.remainingMinutes").value(300))
+                .andExpect(jsonPath("$.initialPurchase.amount").value(50000));
+    }
+
+    private static String uniquePhone() {
+        return "09" + String.format("%08d", Math.floorMod(java.util.UUID.randomUUID().getMostSignificantBits(), 100_000_000L));
+    }
+
+    @Test
     @DisplayName("TC-REG-5: Chống leo thang đặc quyền (Anti-Privilege Escalation): Staff tạo tài khoản thì luôn bị ép về CUSTOMER")
     @Transactional
     void testStaffRole_CannotCreateAdminAccount_ForcedToCustomer() throws Exception {

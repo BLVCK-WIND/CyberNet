@@ -1,4 +1,16 @@
-# Tiến độ hiện tại — 16/12/2026
+# Tiến độ hiện tại — 23/12/2026
+
+Mục này thay phần "còn mở" của bản 16/12/2026 bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
+
+- **Đã sửa trên nhánh, chưa push.** Nhánh `fix/v1-vietqr-integer-amount` (`6619995` test đỏ, `7822840` bản sửa). Số tiền VNĐ có phần lẻ bị từ chối trước khi lưu, cho cả nạp giờ (CASH và QR) lẫn đăng ký kèm nạp. Kết quả `400 VALIDATION_ERROR`, và `10000.00` vẫn hợp lệ. POS và form đăng ký báo lỗi tại ô nhập, không làm tròn hay cắt số.
+- **Nhánh và CI (đã xác minh qua git ngày 23/12).** `main` = `origin/main` = `163aa83`. Không có commit mới sau 16/12. CI trên `163aa83` vẫn đỏ ở cùng hai bước như bản 16/12 (run 49798894516).
+- **Test trên máy (đã xác minh, MySQL 8.0.46 thử, nhánh trên).** Maven `verify` đạt 226/228, chỉ còn 2 ca cũ: báo cáo món và lịch sử máy. Frontend đạt 80/82, chỉ còn 2 ca cũ: refresh `503` và Clipboard. Lint 22 cảnh báo và 0 lỗi, build đạt. Jar profile `prod` trên DB thử đạt 7/7 ca HTTP về số tiền lẻ và số tiền có `.00`.
+- **Dữ liệu thật (đã đếm, chỉ đọc).** `tiemnet_db` có 0 phiếu nạp lẻ, 0 giá món lẻ, 0 tổng đơn lẻ.
+- **Còn mở, theo thứ tự người dùng chốt ngày 23/12.** S4 (đăng ký kèm nạp QR chờ xác nhận tiền về), C1, C2, refresh `503` cùng POS `401`, VietQR đơn món, báo cáo món, lịch sử máy, Clipboard, `SCHEMA_SKELETON.md`. Mô tả ngắn ở [LOG](../notes/LOG.md).
+
+---
+
+# Tiến độ — 16/12/2026
 
 Mục này thay phần "còn mở" của bản 17/11/2026 bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
 
