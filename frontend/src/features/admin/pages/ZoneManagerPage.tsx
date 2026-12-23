@@ -6,7 +6,6 @@ import {
   Modal,
   Form,
   Input,
-  InputNumber,
   Switch,
   App,
   Tooltip,
@@ -26,7 +25,9 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { zoneApi } from '@/api/zoneApi';
 import { ZoneBadge } from '@/components/common/ZoneBadge';
+import { VndAmountInput } from '@/components/common/VndAmountInput';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { vndFormRule, vndFromServer } from '@/utils/vndAmount';
 import type { ZoneResponse, CreateZoneRequest, UpdateZoneRequest } from '@/types/zone';
 
 const COLOR_PRESETS = [
@@ -138,7 +139,8 @@ export const ZoneManagerPage: React.FC = () => {
     setSelectedColor(zone.colorCode || '#bd9875');
     form.setFieldsValue({
       name: zone.name,
-      defaultPricePerHour: zone.defaultPricePerHour,
+      // Giá từ server (10000.00) đi đường riêng, không qua parseVnd.
+      defaultPricePerHour: vndFromServer(zone.defaultPricePerHour),
       colorCode: zone.colorCode,
       description: zone.description,
       active: zone.active,
@@ -499,16 +501,16 @@ export const ZoneManagerPage: React.FC = () => {
           <Form.Item
             name="defaultPricePerHour"
             label={<span className="text-sand font-medium">Đơn giá giờ chơi gợi ý (VNĐ/giờ)</span>}
-            rules={[{ required: true, message: 'Vui lòng nhập đơn giá giờ chơi!' }]}
+            required
+            validateTrigger="onBlur"
+            // Giới hạn cũ (min 1.000) nay báo lỗi thay vì tự nâng giá.
+            rules={[vndFormRule({
+              min: 1000,
+              emptyMessage: 'Vui lòng nhập đơn giá giờ chơi!',
+              minMessage: 'Đơn giá giờ tối thiểu là 1.000đ.',
+            })]}
           >
-            <InputNumber<number>
-              min={1000}
-              step={1000}
-              style={{ width: '100%' }}
-              formatter={(val) => `${val}`.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}
-              parser={(val) => (val ? Number(val.replace(/\$\s?|(,*)/g, '')) : 0)}
-              addonAfter="₫/h"
-            />
+            <VndAmountInput style={{ width: '100%' }} suffix="₫/h" />
           </Form.Item>
 
           {/* Bộ chọn mã màu đại diện */}

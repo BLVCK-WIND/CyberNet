@@ -1,5 +1,6 @@
 import { invalidateAccountQueries } from '@/utils/accountQueries';
-import { isWholeVnd, WHOLE_VND_MESSAGE } from '@/utils/vndAmount';
+import { isUsableNumber, vndAmountError, type FieldNumber } from '@/utils/vndAmount';
+import { VndAmountInput } from '@/components/common/VndAmountInput';
 import React, { useState } from 'react';
 import { Modal, Input, Button, Checkbox, App, Tag, Radio } from 'antd';
 import {
@@ -46,15 +47,20 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
   const [customPassword, setCustomPassword] = useState('');
   const [depositAmount, setDepositAmount] = useState<number>(50000);
   const [isCustomAmount, setIsCustomAmount] = useState(false);
-  const [customAmountInput, setCustomAmountInput] = useState<string>('50000');
+  const [customAmount, setCustomAmount] = useState<FieldNumber>(50000);
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'QR'>('CASH');
   const [submitting, setSubmitting] = useState(false);
+  const [showDepositError, setShowDepositError] = useState(false);
 
+  const currentDeposit = isCustomAmount ? customAmount : depositAmount;
+  // Không còn quy định bội số 5.000: chỉ cần số nguyên VNĐ, tối thiểu 10.000.
+  const depositError = vndAmountError(currentDeposit, {
+    min: 10000,
+    emptyMessage: 'Vui lòng nhập số tiền nạp lần đầu!',
+    minMessage: 'Số tiền nạp lần đầu tối thiểu là 10.000 VNĐ!',
+  });
   // Tính số phút chuẩn Standard cơ sở (10k = 60 phút)
-  // Number, not parseInt: parseInt would silently send 10000.50 as 10000.
-  const currentDeposit = isCustomAmount ? (Number(customAmountInput) || 0) : depositAmount;
-  const depositIsWhole = isWholeVnd(currentDeposit);
-  const standardMinutes = Math.floor((currentDeposit * 60) / 10000);
+  const standardMinutes = isUsableNumber(currentDeposit) ? Math.floor((currentDeposit * 60) / 10000) : 0;
   const standardHours = (standardMinutes / 60).toFixed(1);
 
   // Mật khẩu dự kiến
@@ -71,7 +77,8 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
     setCustomPassword('');
     setDepositAmount(50000);
     setIsCustomAmount(false);
-    setCustomAmountInput('50000');
+    setCustomAmount(50000);
+    setShowDepositError(false);
     setPaymentMethod('CASH');
   };
 
@@ -96,13 +103,9 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
       return;
     }
 
-    if (!depositIsWhole) {
-      message.warning(WHOLE_VND_MESSAGE);
-      return;
-    }
-
-    if (currentDeposit < 10000) {
-      message.warning('Số tiền nạp lần đầu tối thiểu là 10.000 VNĐ!');
+    if (depositError || !isUsableNumber(currentDeposit)) {
+      setShowDepositError(true);
+      message.warning(depositError ?? 'Vui lòng nhập số tiền nạp lần đầu!');
       return;
     }
 
@@ -359,21 +362,16 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
 
             {isCustomAmount && (
               <div className="mt-2">
-                <Input
+                <VndAmountInput
                   size="large"
-                  type="number"
-                  min={10000}
-                  step={5000}
-                  placeholder="Nhập số tiền nạp (VD: 30000, 70000...)"
-                  value={customAmountInput}
-                  status={depositIsWhole ? undefined : 'error'}
-                  onChange={(e) => setCustomAmountInput(e.target.value)}
+                  placeholder="Nhập số tiền nạp (VD: 30.000, 70.000...)"
+                  value={customAmount}
+                  error={depositError}
+                  showError={showDepositError}
+                  onChange={setCustomAmount}
                   className="bg-midnight/70 text-sand border-gold/40 hover:border-gold focus:border-gold h-10 text-sm font-mono rounded-xl"
                   suffix={<span className="text-xs text-gold font-bold">VNĐ</span>}
                 />
-                {!depositIsWhole && (
-                  <span role="alert" className="text-[11px] text-danger block mt-1">{WHOLE_VND_MESSAGE}</span>
-                )}
               </div>
             )}
           </div>
@@ -430,7 +428,7 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
             >
               <Sparkles className="w-4 h-4 text-midnight" />
               <span>
-                Tạo Hội Viên & Thu {new Intl.NumberFormat('vi-VN').format(currentDeposit)} ₫
+                Tạo Hội Viên & Thu {isUsableNumber(currentDeposit) ? new Intl.NumberFormat('vi-VN').format(currentDeposit) : '—'} ₫
               </span>
             </Button>
           </div>

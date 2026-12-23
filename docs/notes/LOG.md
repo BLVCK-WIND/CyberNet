@@ -1,5 +1,30 @@
 # 📒 Nhật ký học tập & phát triển — Dự án CyberNet
 
+### 23/12/2026 (chiều) — Ô nhập tiền đọc đúng `10.000` và không tự đổi số
+
+PR #10 (số tiền lẻ) đã merge vào `main` (merge commit `e5aa890`) sau khi chạy đủ lint, build và kịch bản HTTP của CI trên máy. Việc tiếp theo nằm trên nhánh `fix/v1-vnd-amount-input`, commit trên máy, **chưa push**.
+
+| Commit | Nội dung |
+|---|---|
+| `fe708b9` | `test`: tái hiện lỗi. POS gửi `500đ` và `10 phút` dù có giới hạn tối thiểu. Ô trống và ô sai cho cùng một thông báo. Có test cho từng ca của `parseVnd`, cho component và cho việc mở form sửa giá món rồi lưu. |
+| `a0aeb90` | `fix`: cả 6 ô tiền dùng `VndAmountInput` (ô chữ, không dùng `InputNumber` hay `type="number"`). Hiện `10.000` khi rời ô. Giới hạn cũ thành thông báo lỗi. Ô trống và ô sai đều không được gửi. |
+
+- **Nguyên nhân.** Parser cũ chỉ bỏ dấu phẩy, nên `10.000` thành `10` hoặc `1.000`. Khi không đọc được chữ, `InputNumber` âm thầm quay về giá trị cũ. `min` kẹp số khi rời ô: POS gõ `10.000` gửi `2.500đ/15 phút`. Ô `type="number"` của form đăng ký theo luật của trình duyệt và `step=5000` chặn `12000`. Ô giá món xóa xong còn `0`, gõ `30000` thành `300.000`.
+- **`parseVnd` chỉ đọc chữ người dùng gõ hoặc dán.** Dấu phân cách chỉ hợp lệ khi chia đúng nhóm 3 số và chỉ dùng một loại dấu. Được phép thêm `đ`, `₫` hoặc `VND` ở cuối. Từ chối `10.5`, `1.00.0`, `1.000,50`, `1.000,000`, số âm và `10000.00` gõ tay. Giá trị từ server (`10000.00`) đi qua `vndFromServer`, không qua `parseVnd`.
+- **Ô báo ba trạng thái:** số, `null` khi trống, `NaN` khi sai. Chữ sai vẫn hiện trong ô, không quay về số cũ. Lỗi chỉ hiện khi đã rời ô hoặc khi bấm gửi, nên không nháy lúc đang gõ.
+- **Giới hạn giữ nguyên, nay là thông báo:** POS tối thiểu 1.000đ và 15 phút (modal) hoặc 1 phút (trang bán giờ), đăng ký tối thiểu 10.000đ, máy và khu vực tối thiểu 1.000đ/giờ, giá món tối thiểu 0. Bỏ quy định bội số 5.000. Giá món tối thiểu để lại cho PR VietQR đơn món.
+
+**Đã xác minh (có lệnh và kết quả)**
+
+- Test đã commit chạy trên code cũ: 144 ca, 78 đạt, 66 đỏ (64 ca mới và 2 ca cũ). Ca POS đỏ vì gửi `500đ`, gửi `10 phút` hoặc báo sai câu. Ca đăng ký và giá món đỏ vì ô cũ không có kiểu giá trị mới.
+- Sau khi sửa: frontend đạt 142/144, chỉ còn 2 ca cũ (refresh `503`, Clipboard). Lint 22 cảnh báo, 0 lỗi, giống trước. Build đạt. Backend không đổi.
+- Chrome thật (`lang="vi"`, locale vi-VN, jar profile `prod` trên DB thử, cùng một script cho bản `main` và bản mới): 31 ca cũ cùng 11 ca thêm (Backspace ở cả 6 ô, mở form sửa rồi lưu ở món, máy và khu vực, ô phút `10`, đăng ký `12000`, giá `10.5`), và 6 ca ô trống, ô sai, dưới tối thiểu. Bản mới gửi đúng số đã gõ hoặc chặn kèm thông báo đúng. 40 request đều được server trả về đúng số đã gửi. Không có request nào tới `:8080`.
+- `SELECT COUNT(*)` chỉ đọc trên `tiemnet_db`: phiếu nạp dưới 5.000đ 0/6, không chia hết cho 1.000 0/6, món dưới 1.000đ 0/10, máy 0/10, khu vực 0/3. Đây là dấu hiệu nghi ngờ, không phải bằng chứng.
+
+**Chưa xác minh**
+
+- CI chưa chạy vì nhánh chưa push. Trên CI, lint, build và kịch bản HTTP vẫn chưa bao giờ chạy, vì bước test đỏ cũ chặn trước. Đề xuất tách job đã ghi vào backlog, chưa sửa.
+
 ### 23/12/2026 — Từ chối số tiền VNĐ lẻ khi nạp giờ và đăng ký kèm nạp
 
 Nhánh `fix/v1-vietqr-integer-amount`, commit trên máy, **chưa push**.
