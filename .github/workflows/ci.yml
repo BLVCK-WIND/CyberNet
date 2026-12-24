@@ -7,8 +7,10 @@ on:
 permissions:
   contents: read
 
+# Each job runs on its own, so a failing test job does not skip lint, build
+# or the HTTP scenarios. Jobs do not depend on each other.
 jobs:
-  backend:
+  backend-test:
     runs-on: ubuntu-latest
     services:
       mysql:
@@ -39,8 +41,41 @@ jobs:
         run: bash ./mvnw -B verify
         env:
           CYBERNET_TEST_MYSQL_CONTAINER: ${{ job.services.mysql.id }}
+
+  backend-http:
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.0
+        env:
+          MYSQL_ROOT_PASSWORD: cybernet-ci-disposable
+          MYSQL_ROOT_HOST: '%'
+          MYSQL_DATABASE: cybernet_e2e
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 --silent"
+          --health-interval=5s
+          --health-timeout=3s
+          --health-retries=20
+    env:
+      CYBERNET_TEST_DB_URL: jdbc:mysql://127.0.0.1:3306/cybernet_e2e?allowPublicKeyRetrieval=true&sslMode=DISABLED
+      CYBERNET_TEST_DB_USER: root
+      CYBERNET_TEST_DB_PASSWORD: cybernet-ci-disposable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      # Checks the helpers the HTTP scripts rely on. If it fails, the HTTP
+      # results below cannot be trusted, so they are skipped on purpose.
       - name: Verify E2E assertion behavior
         run: pwsh -NoProfile -File scripts/test_e2e_assertions.ps1
+      # Builds the jar only. Every test still runs in backend-test.
+      - name: Build the backend jar
+        run: bash ./mvnw -B -DskipTests package
       - name: Run real HTTP scenarios on disposable data
         env:
           CYBERNET_E2E_ADMIN_PHONE: '0000000001'
@@ -75,7 +110,7 @@ jobs:
           done
           pwsh -NoProfile -File scratch/run_all_client_api_tests.ps1 -BaseUrl "$base_url"
 
-  frontend:
+  frontend-test:
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -89,5 +124,33 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: node --experimental-strip-types --experimental-vm-modules --test tests/*.test.mjs
+
+  frontend-lint:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
       - run: npm run lint
+
+  frontend-build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
       - run: npm run build

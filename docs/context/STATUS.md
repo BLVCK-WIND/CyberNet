@@ -1,11 +1,13 @@
-# Tiến độ hiện tại — 23/12/2026
+# Tiến độ hiện tại — 23/12/2026 (cập nhật 24/12)
 
 Mục này thay phần "còn mở" của bản 16/12/2026 bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
 
-- **Đã merge.** PR #10: số tiền VNĐ có phần lẻ bị từ chối trước khi lưu, cho cả nạp giờ (CASH và QR) lẫn đăng ký kèm nạp. `main` = `origin/main` = `e5aa890`. Trước khi merge đã chạy trên máy đủ lint, build và kịch bản HTTP của CI ("Run real HTTP scenarios", 5 script, DB thử): tất cả đạt.
-- **Đã sửa trên nhánh, chưa push.** Nhánh `fix/v1-vnd-amount-input` (`fe708b9` test đỏ, `a0aeb90` bản sửa). Cả 6 ô nhập tiền đọc đúng `10.000`, `10,000`, `1.000.000` và `10.000đ`, hiện `10.000` khi rời ô. Ô trống và ô sai được báo riêng, không gửi. Giới hạn tối thiểu thành thông báo thay vì tự nâng số. Bỏ quy định bội số 5.000 khi đăng ký.
-- **CI (đã xác minh từ log PR #10).** Job backend dừng ở `mvnw verify`, job frontend dừng ở `node --test`, đều do các ca đỏ cũ. Lint, build và kịch bản HTTP vì vậy chưa bao giờ chạy trên CI. Đề xuất tách job đã ghi vào backlog, chưa sửa.
-- **Test trên máy (đã xác minh).** Backend 226/228 trên MySQL 8.0.46 thử (không đổi). Frontend 142/144, chỉ còn 2 ca cũ: refresh `503` và Clipboard. Lint 22 cảnh báo và 0 lỗi, build đạt. Chrome thật: 31 ca ô tiền cùng các ca thêm đều đúng trên bản mới.
+- **Nhánh (đã xác minh qua git).** `main` = `origin/main` = `6e33bcc` (tính đến 24/12, trước PR tách CI).
+- **Đã merge.** PR #10 (merge commit `e5aa890`): số tiền VNĐ có phần lẻ bị từ chối trước khi lưu, cho cả nạp giờ (CASH và QR) lẫn đăng ký kèm nạp. Trước khi merge đã chạy trên máy đủ lint, build và kịch bản HTTP của CI ("Run real HTTP scenarios", 5 script, DB thử): tất cả đạt.
+- **Đã merge.** PR #11 (merge commit `6e33bcc`, nhánh `fix/v1-vnd-amount-input`: `fe708b9` test đỏ, `a0aeb90` bản sửa, `c292da2` chỉ sửa test). Cả 6 ô nhập tiền đọc đúng `10.000`, `10,000`, `1.000.000` và `10.000đ`, hiện `10.000` khi rời ô. Ô trống và ô sai được báo riêng, không gửi. Giới hạn tối thiểu thành thông báo thay vì tự nâng số. Bỏ quy định bội số 5.000 khi đăng ký.
+- **CI của `6e33bcc` (đã xác minh từ log, run 51345126027).** Job backend dừng ở `mvnw verify`: 228 ca, 2 ca đỏ cũ (báo cáo món sau khi đổi tên, lịch sử máy sau khi chuyển máy). Job frontend dừng ở `node --test`: 147 ca, 145 đạt, 2 ca đỏ cũ (refresh `503`, Clipboard). Lint, build, E2E assertion và kịch bản HTTP vì vậy chưa bao giờ chạy trên CI.
+- **Tách job CI (nhánh `fix/v1-ci-split-jobs`).** 5 job độc lập: `backend-test`, `backend-http`, `frontend-test`, `frontend-lint`, `frontend-build`. CI của PR #12 tại commit `5f3cf37` (cả 2 lượt) đã đọc log: `backend-http`, `frontend-lint` và `frontend-build` xanh. `backend-test` và `frontend-test` đỏ đúng 4 ca cũ. Chi tiết ở [LOG 24/12](../notes/LOG.md).
+- **Test trên máy (đã xác minh).** Backend 226/228 trên MySQL 8.0.46 thử (không đổi). Frontend 145/147 sau `c292da2` (commit chỉ sửa test), chỉ còn 2 ca cũ: refresh `503` và Clipboard. Lint 22 cảnh báo và 0 lỗi, build đạt. Chrome thật: 31 ca ô tiền cùng các ca thêm đều đúng trên bản mới.
 - **Dữ liệu thật (đã đếm, chỉ đọc).** `tiemnet_db` có 0 phiếu nạp lẻ, 0 giá món lẻ, 0 tổng đơn lẻ. Không có phiếu nạp dưới 5.000đ hay không chia hết cho 1.000, không có món, máy hay khu vực giá dưới 1.000đ.
 - **Còn mở, theo thứ tự người dùng chốt ngày 23/12.** S4 (đăng ký kèm nạp QR chờ xác nhận tiền về), C1, C2, refresh `503` cùng POS `401`, VietQR đơn món (kèm giá món tối thiểu), báo cáo món, lịch sử máy, Clipboard, `SCHEMA_SKELETON.md`. Mô tả ngắn ở [LOG](../notes/LOG.md).
 
