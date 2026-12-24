@@ -2,12 +2,13 @@
 
 ### 24/12/2026 — Tách job CI để lint, build và HTTP không bị bỏ qua
 
-Nhánh `fix/v1-ci-split-jobs`, tách từ `main` = `6e33bcc` (tính đến 24/12, trước PR tách CI). Commit trên máy, **chưa push**.
+Nhánh `fix/v1-ci-split-jobs`, tách từ `main` = `6e33bcc` (tính đến 24/12, trước PR tách CI). PR #12. Kết quả CI ghi bên dưới đọc ở head `5f3cf37`.
 
 | Commit | Nội dung |
 |---|---|
 | `a5a7e2b` | `ci`: tách 2 job thành 5 job độc lập: `backend-test`, `backend-http`, `frontend-test`, `frontend-lint`, `frontend-build`. |
-| commit docs | `docs`: frontend 145/147, PR #11 đã merge, ghi cách tách job. |
+| `5f3cf37` | `docs`: frontend 145/147, PR #11 đã merge, ghi cách tách job. |
+| commit ghi kết quả CI | `docs`: ghi kết quả CI của `5f3cf37` vào LOG và STATUS. |
 
 - **Vấn đề.** Các bước trong một job chạy nối tiếp và dừng ở bước đỏ đầu tiên. Vì 4 ca đỏ cũ, CI chưa bao giờ chạy lint, build, E2E assertion và kịch bản HTTP.
 - **Cách tách.**
@@ -33,13 +34,17 @@ Nhánh `fix/v1-ci-split-jobs`, tách từ `main` = `6e33bcc` (tính đến 24/12
   - `mvnw -B -DskipTests package` đạt trong 33 giây, không chạy test. Tạo đúng `target/internet-cafe-management-0.0.1-SNAPSHOT.jar` mà bước HTTP dùng.
   - `test_e2e_assertions.ps1` đạt trên Windows PowerShell 5.1 (CI dùng `pwsh`).
   - Frontend: test 145/147 (đỏ #32, #34), lint 22 cảnh báo và 0 lỗi, build đạt.
+- CI của PR #12 tại commit `5f3cf37`, đã đọc log cả 2 lượt: push (run 51609152046) và pull_request (run 51609314451, chạy trên `refs/pull/12/merge`).
+  - `backend-http` xanh ở cả 2 lượt, không bước nào bị skip. E2E assertion PASS. `-DskipTests package` báo "Tests are skipped" và BUILD SUCCESS. Bước HTTP in 9 dòng PASS: 4 script `test_admin_*` và 5 script con của `run_all_client_api_tests.ps1`. Không có dòng `FAIL:`. Đây là lần đầu kịch bản HTTP chạy trên CI.
+  - `frontend-lint` xanh ("Found 22 warnings and 0 errors"). `frontend-build` xanh.
+  - `backend-test` đỏ: 228 ca, đúng 2 ca cũ. `frontend-test` đỏ: 147 ca, 145 đạt, đúng #32 và #34.
+  - Thời gian mỗi job: `backend-test` 145–166 giây, `backend-http` 84–90 giây, mỗi job frontend 16–29 giây.
+  - Kết quả này chỉ của `5f3cf37`. Các lượt CI chạy sau commit ghi kết quả này không được ghi lại vào LOG.
 
 **Chưa xác minh**
 
-- Kết quả của 5 job trên CI, cả lượt `push` lẫn `pull_request`, vì nhánh chưa push.
-  - Kỳ vọng: `backend-test` và `frontend-test` đỏ đúng 4 ca cũ. `backend-http`, `frontend-lint` và `frontend-build` xanh, không bước nào bị skip.
-  - Bước HTTP chưa từng chạy trên CI, nên có thể lộ lỗi môi trường.
-- Đợt này không chạy lại kịch bản HTTP trên máy. Lần gần nhất chạy đạt trước khi merge PR #10. PR #11 không đổi backend.
+- Kịch bản HTTP đã chạy đạt trên CI, không chạy lại trên máy.
+- Bảo vệ nhánh chưa bật (việc của người dùng).
 
 ### 23/12/2026 (chiều) — Ô nhập tiền đọc đúng `10.000` và không tự đổi số
 
