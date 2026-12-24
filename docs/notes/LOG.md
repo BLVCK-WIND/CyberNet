@@ -1,8 +1,49 @@
 # 📒 Nhật ký học tập & phát triển — Dự án CyberNet
 
+### 24/12/2026 — Tách job CI để lint, build và HTTP không bị bỏ qua
+
+Nhánh `fix/v1-ci-split-jobs`, tách từ `main` = `6e33bcc` (tính đến 24/12, trước PR tách CI). Commit trên máy, **chưa push**.
+
+| Commit | Nội dung |
+|---|---|
+| `a5a7e2b` | `ci`: tách 2 job thành 5 job độc lập: `backend-test`, `backend-http`, `frontend-test`, `frontend-lint`, `frontend-build`. |
+| commit docs | `docs`: frontend 145/147, PR #11 đã merge, ghi cách tách job. |
+
+- **Vấn đề.** Các bước trong một job chạy nối tiếp và dừng ở bước đỏ đầu tiên. Vì 4 ca đỏ cũ, CI chưa bao giờ chạy lint, build, E2E assertion và kịch bản HTTP.
+- **Cách tách.**
+  - `backend-test` chạy `mvnw -B verify`.
+  - `backend-http` có MySQL riêng, chạy lần lượt E2E assertion, `mvnw -B -DskipTests package`, rồi kịch bản HTTP.
+  - `frontend-test`, `frontend-lint` và `frontend-build` mỗi job tự chạy `npm ci`.
+  - Không có `needs:`, `continue-on-error` hay `if:`, và không bỏ ca test nào. Lệnh, service và env chép nguyên từ job cũ. `-DskipTests` chỉ dùng để tạo jar, mọi ca test vẫn chạy trong `backend-test`.
+- **E2E assertion đứng trước HTTP có chủ ý.** Script này chỉ thử các hàm kiểm tra mà kịch bản HTTP dùng. Nếu nó đỏ, bước HTTP bị skip, vì kết quả HTTP lúc đó không đáng tin.
+- **Trigger giữ nguyên** (`push` và `pull_request`): mỗi PR chạy 2 lượt, mỗi lượt 5 job. Việc giảm chạy trùng đã ghi vào backlog.
+- **Check bắt buộc khi bật bảo vệ nhánh (người dùng chốt 24/12).** Bắt buộc ngay `backend-http`, `frontend-lint`, `frontend-build`. Thêm `backend-test` và `frontend-test` khi 4 ca cũ đã sửa. `main` hiện chưa bật bảo vệ nhánh (GitHub API công khai: `protected=false`).
+
+**Đã xác minh (có lệnh và kết quả)**
+
+- CI của `6e33bcc` (run 51345126027, push lên `main`, đã đọc log):
+  - Backend: 228 ca, 2 ca đỏ cũ là `topSellingReportUsesOneRowPerItemAfterCatalogRename` và `transferredSessionRemainsInBothMachinesHistory`.
+  - Frontend: 147 ca, 145 đạt, 2 ca đỏ cũ (refresh `503`, Clipboard).
+  - Lint, build, E2E assertion và HTTP bị skip. Kết quả giống CI của `c292da2`.
+- `ci.yml` mới parse được bằng SnakeYAML 2.5. Một script so với bản cũ:
+  - Đúng 5 job, không có `needs`, `if` hay `continue-on-error`.
+  - Service, env và lệnh giống hệt bản cũ, chỉ thêm bước `bash ./mvnw -B -DskipTests package`.
+  - Script bắt được cả 3 bản làm hỏng thử: thêm `continue-on-error`, bỏ module `reports` khỏi bước HTTP, thêm `needs`.
+- Chạy trên máy, mã backend và frontend giống `6e33bcc`:
+  - `mvnw -B -DskipTests package` đạt trong 33 giây, không chạy test. Tạo đúng `target/internet-cafe-management-0.0.1-SNAPSHOT.jar` mà bước HTTP dùng.
+  - `test_e2e_assertions.ps1` đạt trên Windows PowerShell 5.1 (CI dùng `pwsh`).
+  - Frontend: test 145/147 (đỏ #32, #34), lint 22 cảnh báo và 0 lỗi, build đạt.
+
+**Chưa xác minh**
+
+- Kết quả của 5 job trên CI, cả lượt `push` lẫn `pull_request`, vì nhánh chưa push.
+  - Kỳ vọng: `backend-test` và `frontend-test` đỏ đúng 4 ca cũ. `backend-http`, `frontend-lint` và `frontend-build` xanh, không bước nào bị skip.
+  - Bước HTTP chưa từng chạy trên CI, nên có thể lộ lỗi môi trường.
+- Đợt này không chạy lại kịch bản HTTP trên máy. Lần gần nhất chạy đạt trước khi merge PR #10. PR #11 không đổi backend.
+
 ### 23/12/2026 (chiều) — Ô nhập tiền đọc đúng `10.000` và không tự đổi số
 
-PR #10 (số tiền lẻ) đã merge vào `main` (merge commit `e5aa890`) sau khi chạy đủ lint, build và kịch bản HTTP của CI trên máy. Việc tiếp theo nằm trên nhánh `fix/v1-vnd-amount-input`, commit trên máy, **chưa push**.
+PR #10 (số tiền lẻ) đã merge vào `main` (merge commit `e5aa890`) sau khi chạy đủ lint, build và kịch bản HTTP của CI trên máy. Việc tiếp theo nằm trên nhánh `fix/v1-vnd-amount-input`, commit trên máy, **chưa push**. _(Chú thích 24/12: đã merge ở PR #11, merge commit `6e33bcc`.)_
 
 | Commit | Nội dung |
 |---|---|
@@ -17,17 +58,17 @@ PR #10 (số tiền lẻ) đã merge vào `main` (merge commit `e5aa890`) sau kh
 **Đã xác minh (có lệnh và kết quả)**
 
 - Test đã commit chạy trên code cũ: 144 ca, 78 đạt, 66 đỏ (64 ca mới và 2 ca cũ). Ca POS đỏ vì gửi `500đ`, gửi `10 phút` hoặc báo sai câu. Ca đăng ký và giá món đỏ vì ô cũ không có kiểu giá trị mới.
-- Sau khi sửa: frontend đạt 142/144, chỉ còn 2 ca cũ (refresh `503`, Clipboard). Lint 22 cảnh báo, 0 lỗi, giống trước. Build đạt. Backend không đổi.
+- Sau khi sửa: frontend đạt 145/147 sau `c292da2` (142/144 ở `a0aeb90`), chỉ còn 2 ca cũ (refresh `503`, Clipboard). Lint 22 cảnh báo, 0 lỗi, giống trước. Build đạt. Backend không đổi.
 - Chrome thật (`lang="vi"`, locale vi-VN, jar profile `prod` trên DB thử, cùng một script cho bản `main` và bản mới): 31 ca cũ cùng 11 ca thêm (Backspace ở cả 6 ô, mở form sửa rồi lưu ở món, máy và khu vực, ô phút `10`, đăng ký `12000`, giá `10.5`), và 6 ca ô trống, ô sai, dưới tối thiểu. Bản mới gửi đúng số đã gõ hoặc chặn kèm thông báo đúng. 40 request đều được server trả về đúng số đã gửi. Không có request nào tới `:8080`.
 - `SELECT COUNT(*)` chỉ đọc trên `tiemnet_db`: phiếu nạp dưới 5.000đ 0/6, không chia hết cho 1.000 0/6, món dưới 1.000đ 0/10, máy 0/10, khu vực 0/3. Đây là dấu hiệu nghi ngờ, không phải bằng chứng.
 
 **Chưa xác minh**
 
-- CI chưa chạy vì nhánh chưa push. Trên CI, lint, build và kịch bản HTTP vẫn chưa bao giờ chạy, vì bước test đỏ cũ chặn trước. Đề xuất tách job đã ghi vào backlog, chưa sửa.
+- CI chưa chạy vì nhánh chưa push. Trên CI, lint, build và kịch bản HTTP vẫn chưa bao giờ chạy, vì bước test đỏ cũ chặn trước. Đề xuất tách job đã ghi vào backlog, chưa sửa. _(Chú thích 24/12: đã merge ở PR #11. CI của `6e33bcc` đã đọc log, xem mục 24/12.)_
 
 ### 23/12/2026 — Từ chối số tiền VNĐ lẻ khi nạp giờ và đăng ký kèm nạp
 
-Nhánh `fix/v1-vietqr-integer-amount`, commit trên máy, **chưa push**.
+Nhánh `fix/v1-vietqr-integer-amount`, commit trên máy, **chưa push**. _(Chú thích 24/12: đã merge ở PR #10, merge commit `e5aa890`.)_
 
 | Commit | Nội dung |
 |---|---|
@@ -48,7 +89,7 @@ Nhánh `fix/v1-vietqr-integer-amount`, commit trên máy, **chưa push**.
 
 **Chưa xác minh**
 
-- CI chưa chạy vì nhánh chưa push.
+- CI chưa chạy vì nhánh chưa push. _(Chú thích 24/12: đã merge ở PR #10, merge commit `e5aa890`.)_
 - Chưa thử trên trình duyệt thật. Phần giao diện được kiểm bằng test render component.
 
 **Lỗi còn mở theo thứ tự người dùng chốt ngày 23/12.** Chi tiết trong backlog trên máy (`.claude/tmp/backlog.md`).
