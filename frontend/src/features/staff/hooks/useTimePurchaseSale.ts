@@ -83,6 +83,18 @@ export async function confirmTimePurchaseWithRecovery(id: number) {
   }
 }
 
+// A refused or lost cancel is read back: the purchase may have been confirmed by another cashier first,
+// or cancelled before the response was lost. Only a purchase that is still pending reports the error.
+export async function cancelTimePurchaseWithRecovery(id: number) {
+  try {
+    return await timePurchaseApi.cancelTimePurchase(id);
+  } catch (error) {
+    const current = await timePurchaseApi.getTimePurchaseById(id).catch(() => null);
+    if (!current || current.status === 'PENDING_PAYMENT') throw error;
+    return current;
+  }
+}
+
 async function createOrReadPurchase(actorId: number, attempt: SaleAttempt) {
   try {
     return await timePurchaseApi.createTimePurchase(attempt.draft, attempt.key);
@@ -100,13 +112,7 @@ export async function cancelTimePurchaseSale(actorId: number, operationKey: stri
   }
   let purchase = await createOrReadPurchase(actorId, attempt);
   if (purchase.status === 'PENDING_PAYMENT') {
-    try {
-      purchase = await timePurchaseApi.cancelTimePurchase(purchase.id);
-    } catch (error) {
-      const current = await timePurchaseApi.getTimePurchaseById(purchase.id).catch(() => null);
-      if (!current || current.status === 'PENDING_PAYMENT') throw error;
-      purchase = current;
-    }
+    purchase = await cancelTimePurchaseWithRecovery(purchase.id);
   }
   finishTimePurchaseSale(actorId, attempt.key);
   return purchase;
