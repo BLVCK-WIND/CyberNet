@@ -1,5 +1,73 @@
 # 📒 Nhật ký học tập & phát triển — Dự án CyberNet
 
+### 27/12/2026 — S4: nạp QR lúc đăng ký chờ thu ngân xác nhận tiền về
+
+Nhánh `fix/v1-s4-register-qr-pending`, tách từ `main` = `37c0c63` (sau PR #12). Commit trên máy, **chưa push**.
+
+| Commit | Nội dung |
+|---|---|
+| `0af1b65` | `test`: tái hiện lỗi. Đăng ký kèm nạp QR được cộng giờ và tính doanh thu ngay, phiếu không còn chờ để xác nhận hay hủy. Thêm các test sau. Test đồng thời cho xác nhận và hủy phiếu nạp. Test render cho bước QR của modal đăng ký, bộ lọc "Chờ tiền" và hàm hủy có đối soát. Kịch bản HTTP trong `test_admin_accounts_e2e.ps1`. |
+| `967159d` | `fix`: với QR, tài khoản được tạo với 0 phút và phiếu ở `PENDING_PAYMENT`. Giờ và doanh thu chờ thu ngân xác nhận qua luồng có sẵn. Modal đăng ký hiện mã VietQR. Trang Bán giờ chơi có bộ lọc "Chờ tiền". Tiền mặt không đổi. |
+| commit docs | `docs`: api-contract (cả 2 bản), STATUS, LOG, README. |
+
+- **Vấn đề.** `AccountService.registerCustomerWithDeposit` tạo phiếu `CONFIRMED` và cộng giờ ngay với mọi phương thức thanh toán. Với QR, doanh thu được ghi khi chưa ai thấy tiền về. Theo mã, VietQR chỉ tạo mã cho phiếu QR đang chờ (`VietQrService.java:65-69`). Vì vậy thu ngân không có mã để đưa khách, và hộp thành công vẫn báo "nạp thành công".
+- **Sửa backend.** Chỉ sửa `registerCustomerWithDeposit`.
+  - QR: 0 phút, phiếu `PENDING_PAYMENT`, chưa có người xác nhận. Audit và message riêng.
+  - CASH giữ từng dòng.
+  - Không thêm endpoint, không thêm migration. Xác nhận, hủy, mã VietQR và báo cáo dùng nguyên mã có sẵn.
+- **Sửa frontend.**
+  - **`RegisterCustomerModal`.** Phiếu trả về đang chờ thì modal sang bước QR. Bước này hiện SĐT, mật khẩu, mã QR, số tiền, nội dung `NAP GIO <id>` và số phút sẽ cộng.
+    - Ba nút: "Khách đã chuyển khoản" (`confirmTimePurchaseWithRecovery`), "Hủy phiếu" và "Để sau". Đóng modal cũng tính là "Để sau".
+    - Không tạo được mã thì có nút "Tạo lại mã". Khi đang gọi API, modal không đóng được.
+    - Cả 5 nơi dùng modal đều có luồng mới mà không phải sửa nơi gọi.
+  - **`useTimePurchaseSale.ts`.** Tách hàm `cancelTimePurchaseWithRecovery(id)`.
+    - Hủy lỗi thì đọc lại phiếu. Phiếu đã `CONFIRMED` hay `CANCELLED` thì trả phiếu đó, còn chờ thì báo lỗi.
+    - `cancelTimePurchaseSale` gọi hàm mới, hành vi giữ nguyên.
+  - **`SellTimePage`.** Thêm 2 nút "Tất cả" và "Chờ tiền".
+    - "Chờ tiền" lấy tối đa 50 phiếu `PENDING_PAYMENT`, cũ nhất trước. Tiêu đề ghi "x/y phiếu chờ tiền".
+    - Lỡ tắt trình duyệt thì tìm lại phiếu ở đây.
+- **Đồng thời.** Xác nhận và hủy đều khóa phiếu bằng `SELECT … FOR UPDATE` trước khi đọc trạng thái. Hai yêu cầu cùng lúc thì chỉ một bên thắng, giờ chỉ cộng một lần. OSIV đang bật, nên không được đọc phiếu trước bước khóa.
+
+**Đã xác minh (có lệnh và kết quả)**
+
+- **Đầu phiên.** `main` = `origin/main` = `37c0c63`, cây sạch. Xem CI run 51614556545 qua API công khai, không dùng token: 3 job xanh, `backend-test` đỏ ở `mvnw -B verify`, `frontend-test` đỏ ở `node --test`.
+- **Test mới chạy trên code cũ** (MySQL 8.0 thử).
+  - Backend, 2 class: 28 ca, 6 đỏ. Đó là TC-REG-2, 8, 9, 10 và 2 ca race của đăng ký QR.
+    - TC-REG-2 đỏ vì `remainingMinutes` là 120 thay vì 0. TC-REG-8 đỏ ngay ở kiểm tra số phút trước khi trả tiền.
+    - `concurrentTimePurchaseConfirmAndCancelHaveOneWinner` xanh ngay, vì nó ghi lại hành vi có sẵn.
+  - Frontend, 2 file: 32 ca, 8 đỏ. Đó là bộ lọc, 4 ca bước QR và 3 ca hủy có đối soát. Ca CASH xanh.
+- **Sau khi sửa.**
+  - 3 class backend liên quan đạt 29/29. Class thứ ba là `TimePurchaseIdempotencyIntegrationTest`.
+  - `mvnw -B verify`: 234 ca, 232 đạt. Chỉ còn 2 ca cũ: `topSellingReportUsesOneRowPerItemAfterCatalogRename` và `transferredSessionRemainsInBothMachinesHistory`.
+  - Frontend: 156 ca, 154 đạt, chỉ còn 2 ca cũ (refresh `503`, Clipboard).
+  - Lint 22 cảnh báo và 0 lỗi, không cảnh báo nào ở file S4 sửa. Build đạt.
+- **Làm hỏng khóa để thử test.**
+  - Đổi `findByIdWithLock` thành `findById` ở confirm và cancel (`TimePurchaseService.java:139` và `:182`), không commit.
+  - Chạy 4 ca race 5 lần: cả 4 ca đỏ ở cả 5 lần, đều báo "expected: <1> but was: <2>", không có deadlock.
+  - Trả mã về: `git diff` sạch, file giống hệt bản sao lưu, 4/4 xanh.
+- **HTTP.** Jar chạy trên `127.0.0.1:18080` với DB thử, `e2e-fixtures.sql` và cờ giống CI, script chạy bằng Windows PowerShell 5.1. Kết quả 10 dòng PASS, thêm dòng "QR registration deposit waits for the cashier…". Có 2 chỗ chỉ riêng máy này:
+  - `test_admin_fnb_e2e.ps1` FAIL ở lượt đầu, vì tiến trình chạy script thiếu `VIETQR_*` (CI đặt các biến này ở mức step). Chạy lại có các biến đó thì PASS.
+  - `test_admin_reports_e2e.ps1` phải chạy qua một shim, vì `ConvertFrom-Json` của PS 5.1 không tách mảng JSON: `@(...)` chỉ ra 1 phần tử. CI dùng `pwsh` 7 nên không gặp. Không sửa script.
+- **Dữ liệu cũ** (DB thử).
+  - Jar của `37c0c63` tạo 2 đăng ký. Đăng ký QR được cộng 120 phút và `CONFIRMED` ngay, tức là lỗi tái hiện được qua API. Đăng ký còn lại trả bằng tiền mặt.
+  - Jar S4 tạo 4 đăng ký: QR xác nhận ngay, QR bị hủy, QR để chờ, và một đăng ký tiền mặt.
+  - Câu SELECT chỉ đọc ra đúng 1 dòng (đăng ký QR kiểu cũ), cùng dòng tổng 20.000đ / 120 phút.
+  - Bỏ điều kiện `NOT EXISTS CONFIRM_TIME_PURCHASE` thì ra 2 dòng: phiếu S4 được xác nhận trong vài giây cũng lọt qua điều kiện thời gian.
+  - Câu SELECT không nằm trong repo.
+
+**Chưa xác minh**
+
+- CI chưa chạy vì nhánh chưa push.
+- Chưa đọc log của run 51614556545, vì cần token. Số ca đỏ trên CI của `37c0c63` là suy ra: cây file giống `5f3cf37`.
+- Chưa thử trên trình duyệt thật. Bước QR và bộ lọc mới được kiểm bằng test render component.
+- Chưa chạy câu SELECT trên `tiemnet_db` thật (người dùng tự chạy).
+
+**Giới hạn biết trước, chưa làm**
+
+- Đăng ký chưa có Idempotency-Key. Mất phản hồi rồi gửi lại thì nhận `400` "SĐT đã đăng ký". Phiếu chờ vẫn tìm được bằng nút "Chờ tiền".
+- Phiếu QR đang chờ không tự hết hạn. Phiếu nạp QR thường cũng vậy.
+- `handleQuickCancel` ở SellTimePage chưa đối soát khi hủy lỗi.
+
 ### 24/12/2026 — Tách job CI để lint, build và HTTP không bị bỏ qua
 
 Nhánh `fix/v1-ci-split-jobs`, tách từ `main` = `6e33bcc` (tính đến 24/12, trước PR tách CI). PR #12. Kết quả CI ghi bên dưới đọc ở head `5f3cf37`.
@@ -99,7 +167,7 @@ Nhánh `fix/v1-vietqr-integer-amount`, commit trên máy, **chưa push**. _(Chú
 
 **Lỗi còn mở theo thứ tự người dùng chốt ngày 23/12.** Chi tiết trong backlog trên máy (`.claude/tmp/backlog.md`).
 
-1. S4: đăng ký kèm nạp bằng QR phải chờ xác nhận tiền về rồi mới cộng giờ và ghi doanh thu. PR riêng.
+1. S4: đăng ký kèm nạp bằng QR phải chờ xác nhận tiền về rồi mới cộng giờ và ghi doanh thu. PR riêng. _(Chú thích 27/12: làm trên nhánh `fix/v1-s4-register-qr-pending`, xem mục 27/12.)_
 2. C1: cộng giờ cho phiên không qua phiếu nạp.
 3. C2: giới hạn số lần đăng nhập.
 4. Refresh gặp `503` làm mất đăng nhập, cùng với POS trả `401` khi DB gián đoạn.

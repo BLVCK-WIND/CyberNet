@@ -1,4 +1,25 @@
-# Tiến độ hiện tại — 23/12/2026 (cập nhật 24/12)
+# Tiến độ hiện tại — 27/12/2026
+
+Mục này thay phần "còn mở" của bản 23/12/2026 bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
+
+- **Nhánh (đã xác minh qua git).** `main` = `origin/main` = `37c0c63` (PR #12 đã merge). S4 nằm trên nhánh `fix/v1-s4-register-qr-pending`: `0af1b65` test đỏ, `967159d` bản sửa, kèm commit docs này.
+- **S4: đăng ký kèm nạp QR chờ thu ngân xác nhận tiền về.**
+  - Tài khoản được tạo ngay với 0 phút, phiếu nạp đầu ở `PENDING_PAYMENT`.
+  - Thu ngân xác nhận tiền về bằng luồng xác nhận phiếu nạp có sẵn. Lúc đó mới cộng giờ và ghi doanh thu QR.
+  - Khách bỏ ngang thì hủy phiếu, tài khoản vẫn giữ. Tiền mặt không đổi.
+  - Modal đăng ký hiện mã VietQR cùng mật khẩu. Phiếu chờ tìm lại ở Bán giờ chơi bằng nút "Chờ tiền".
+- **Test trên máy (đã xác minh, MySQL 8.0 thử).**
+  - Backend 232/234 (thêm 6 ca), chỉ còn 2 ca đỏ cũ.
+  - Frontend 154/156 (thêm 9 ca), chỉ còn 2 ca đỏ cũ (refresh `503`, Clipboard). Lint 22 cảnh báo và 0 lỗi, build đạt.
+  - Kịch bản HTTP: 10 dòng PASS. Dòng mới nằm trong `test_admin_accounts_e2e.ps1`.
+  - Trên PowerShell 5.1, 2 script phải chạy theo cách riêng của máy. Ở lượt đầu, FNB báo `FAIL` vì tiến trình chạy script thiếu biến `VIETQR_*`. Xem [LOG 27/12](../notes/LOG.md).
+- **CI của `37c0c63` (run 51614556545).** Đã xem trạng thái qua API công khai, chưa đọc log. 3 job xanh (`backend-http`, `frontend-lint`, `frontend-build`). 2 job đỏ ở bước test (`backend-test`, `frontend-test`).
+- **Dữ liệu cũ chưa kiểm.** Đăng ký QR nào chạy trên mã trước S4 thì đã được cộng giờ và tính doanh thu ngay, khi chưa ai đối soát tiền về. Chưa biết DB thật có phiếu như vậy không. Người dùng tự chạy một câu SELECT chỉ đọc để kiểm. Câu này không nằm trong repo.
+- **Còn mở.** C1, C2, refresh `503` cùng POS `401`, VietQR đơn món (kèm giá món tối thiểu), báo cáo món, lịch sử máy, Clipboard, `SCHEMA_SKELETON.md`.
+
+---
+
+# Tiến độ — 23/12/2026 (cập nhật 24/12)
 
 Mục này thay phần "còn mở" của bản 16/12/2026 bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
 
