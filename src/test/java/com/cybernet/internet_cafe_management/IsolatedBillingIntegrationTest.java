@@ -4,6 +4,7 @@ import com.cybernet.internet_cafe_management.entity.*;
 import com.cybernet.internet_cafe_management.repository.*;
 import com.cybernet.internet_cafe_management.service.*;
 import com.cybernet.internet_cafe_management.dto.request.*;
+import com.cybernet.internet_cafe_management.dto.response.RegisterCustomerResponse;
 import com.cybernet.internet_cafe_management.exception.DomainException;
 import com.cybernet.internet_cafe_management.exception.ErrorCode;
 import org.junit.jupiter.api.Test;
@@ -57,6 +58,7 @@ class IsolatedBillingIntegrationTest {
     @Autowired ReportService reportService;
     @Autowired TimePurchaseService timePurchaseService;
     @Autowired TimePurchaseRepository purchases;
+    @Autowired AccountService accountService;
     @Autowired org.flywaydb.core.Flyway flyway;
     Account customer;
     Computer computer;
@@ -330,6 +332,38 @@ class IsolatedBillingIntegrationTest {
         var result = race(() -> timePurchaseService.confirmTimePurchase(id, 2L), () -> timePurchaseService.confirmTimePurchase(id, 2L));
         assertEquals(1, result.stream().filter(Boolean::booleanValue).count());
         assertEquals(180, accounts.findById(customer.getId()).orElseThrow().getRemainingMinutes());
+    }
+    @Test void concurrentTimePurchaseConfirmAndCancelHaveOneWinner() throws Exception {
+        TimePurchase purchase = new TimePurchase(); purchase.setAccount(customer); purchase.setMinutes(60);
+        purchase.setAmount(BigDecimal.valueOf(10000)); purchase.setPaymentMethod(TimePurchase.PaymentMethod.QR);
+        Long id = purchases.save(purchase).getId();
+        var result = race(() -> timePurchaseService.confirmTimePurchase(id, 2L), () -> timePurchaseService.cancelTimePurchase(id));
+        assertEquals(1, result.stream().filter(Boolean::booleanValue).count());
+        var status = purchases.findById(id).orElseThrow().getStatus();
+        assertEquals(status == TimePurchase.Status.CONFIRMED ? 180 : 120, accounts.findById(customer.getId()).orElseThrow().getRemainingMinutes());
+    }
+    RegisterCustomerResponse registerWithQrDeposit() {
+        var request = RegisterCustomerWithDepositRequest.builder()
+                .phone("09" + String.format("%08d", ThreadLocalRandom.current().nextInt(100_000_000)))
+                .name("QR registration").initialDeposit(BigDecimal.valueOf(20000))
+                .paymentMethod(TimePurchase.PaymentMethod.QR).build();
+        return accountService.registerCustomerWithDeposit(request, 2L);
+    }
+    @Test void qrRegistrationDepositConfirmedTwiceCreditsOnce() throws Exception {
+        var registration = registerWithQrDeposit();
+        Long id = registration.getInitialPurchase().getId(), accountId = registration.getAccount().getId();
+        var result = race(() -> timePurchaseService.confirmTimePurchase(id, 2L), () -> timePurchaseService.confirmTimePurchase(id, 2L));
+        assertEquals(1, result.stream().filter(Boolean::booleanValue).count());
+        assertEquals(TimePurchase.Status.CONFIRMED, purchases.findById(id).orElseThrow().getStatus());
+        assertEquals(120, accounts.findById(accountId).orElseThrow().getRemainingMinutes());
+    }
+    @Test void qrRegistrationDepositConfirmAndCancelHaveOneWinner() throws Exception {
+        var registration = registerWithQrDeposit();
+        Long id = registration.getInitialPurchase().getId(), accountId = registration.getAccount().getId();
+        var result = race(() -> timePurchaseService.confirmTimePurchase(id, 2L), () -> timePurchaseService.cancelTimePurchase(id));
+        assertEquals(1, result.stream().filter(Boolean::booleanValue).count());
+        var status = purchases.findById(id).orElseThrow().getStatus();
+        assertEquals(status == TimePurchase.Status.CONFIRMED ? 120 : 0, accounts.findById(accountId).orElseThrow().getRemainingMinutes());
     }
     @Test void topupAndExpiryRaceNeverErasePurchasedMinutes() throws Exception {
         StartSessionRequest request = new StartSessionRequest(); request.setAccountId(customer.getId()); request.setComputerId(computer.getId());

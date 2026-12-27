@@ -125,7 +125,8 @@ function icons(names) {
 function notices() {
   const messages = { error: [], success: [], warning: [], info: [] };
   const message = Object.fromEntries(Object.keys(messages).map((kind) => [kind, (text) => messages[kind].push(text)]));
-  return { messages, App: { useApp: () => ({ message, modal: { success() {} } }) } };
+  const dialogs = [];
+  return { messages, dialogs, App: { useApp: () => ({ message, modal: { success: (config) => dialogs.push(config) } }) } };
 }
 
 function saleHooks(submissions) {
@@ -179,6 +180,8 @@ async function sellTimePage() {
   const react = hooks();
   const { App, messages } = notices();
   const submissions = [];
+  const queries = [];
+  const listRequests = [];
   const dayjs = Object.assign(() => ({ fromNow: () => '', format: () => '' }), { extend() {}, locale() {} });
   const { SellTimePage } = await load('../src/features/staff/pages/SellTimePage.tsx', {
     react: { default: React, useState: react.useState, useEffect: react.useEffect },
@@ -186,14 +189,24 @@ async function sellTimePage() {
     antd: { Button: 'test-button', Tag: 'span', Skeleton: 'div', App, Modal: 'test-modal' },
     'lucide-react': icons('Coins QrCode Banknote User RefreshCw Monitor Calendar Check X UserPlus'),
     '@tanstack/react-query': {
-      useQuery: () => ({ data: undefined, isLoading: false, isFetching: false, refetch() {} }),
+      useQuery: (options) => {
+        queries.push(options);
+        return { data: undefined, isLoading: false, isFetching: false, refetch() {} };
+      },
       useQueryClient: () => ({}),
     },
     dayjs: { default: dayjs },
     'dayjs/plugin/relativeTime': { default: {} },
     'dayjs/locale/vi': {},
     '@/utils/vietnamTime': { vietnamTimestamp: (value) => value },
-    '@/api/timePurchaseApi': { timePurchaseApi: {} },
+    '@/api/timePurchaseApi': {
+      timePurchaseApi: {
+        async getTimePurchases(params) {
+          listRequests.push(params);
+          return { content: [], totalElements: 0 };
+        },
+      },
+    },
     '@/api/sessionApi': { sessionApi: {} },
     '@/api/orderApi': { orderApi: {} },
     '@/components/common/CustomerSelect': { CustomerSelect: () => null },
@@ -209,16 +222,27 @@ async function sellTimePage() {
   return {
     messages,
     submissions,
+    listRequests,
     amountInput: () => expectType(labelled(render(), 'Số tiền thanh toán'), VndAmountInput),
     minutesInput: () => expectType(labelled(render(), 'Quy đổi số phút'), WholeNumberInput),
     submit: () => find(render(), (node) => node.type === 'test-button' && node.props.size === 'large').props.onClick(),
+    click: (label) => find(render(), (node) => node.type === 'test-button' && textOf(node).includes(label)).props.onClick(),
+    // The purchase list query of the latest render.
+    recentQuery() {
+      render();
+      return queries.filter((options) => options.queryKey[0] === 'staff-recent-time-purchases').at(-1);
+    },
   };
 }
 
 async function registrationForm() {
   const react = hooks();
-  const { App, messages } = notices();
+  const { App, messages, dialogs } = notices();
   const registrations = [];
+  const qrRequests = [];
+  const confirmations = [];
+  const cancellations = [];
+  const successes = [];
   const Input = Object.assign(function Input() { return null; }, { Password: function Password() { return null; } });
   const { RegisterCustomerModal } = await load('../src/features/staff/components/RegisterCustomerModal.tsx', {
     react: { default: React, useState: react.useState },
@@ -227,25 +251,61 @@ async function registrationForm() {
       Modal: 'test-modal', Input, Button: 'test-button', Checkbox: 'test-checkbox', App, Tag: 'span',
       Radio: { Group: 'test-radio-group', Button: 'test-radio-button' },
     },
-    'lucide-react': icons('UserPlus Phone User Lock Coins Clock Banknote QrCode Sparkles'),
+    'lucide-react': icons('UserPlus Phone User Lock Coins Clock Banknote QrCode Sparkles CheckCircle2 RefreshCw'),
     '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: async () => {} }) },
     '@/api/accountApi': {
       accountApi: {
+        // Like the API: cash is credited at once, a QR deposit waits until a cashier sees the money arrive.
         async registerWithDeposit(request) {
           registrations.push(request);
-          return { account: { id: 9, name: request.name, phone: request.phone }, initialPassword: '5678' };
+          const minutes = Math.floor((request.initialDeposit * 60) / 10000);
+          const pending = request.paymentMethod === 'QR';
+          return {
+            account: { id: 9, name: request.name, phone: request.phone, remainingMinutes: pending ? 0 : minutes },
+            initialPurchase: {
+              id: 31, accountId: 9, accountName: request.name, accountPhone: request.phone, minutes,
+              amount: request.initialDeposit, paymentMethod: request.paymentMethod,
+              status: pending ? 'PENDING_PAYMENT' : 'CONFIRMED',
+            },
+            initialPassword: '5678',
+          };
         },
       },
     },
+    '@/api/orderApi': {
+      orderApi: {
+        async generateTimePurchaseVietQR(id) {
+          qrRequests.push(id);
+          return { qrUrl: `https://qr.test/${id}.png`, amount: '30000', content: `NAP GIO ${id}`, bankId: 'TESTBANK', accountNo: 'STAGING001' };
+        },
+      },
+    },
+    '../hooks/useTimePurchaseSale': {
+      async confirmTimePurchaseWithRecovery(id) {
+        confirmations.push(id);
+        return { id, accountId: 9, minutes: 180, amount: 30000, paymentMethod: 'QR', status: 'CONFIRMED' };
+      },
+      async cancelTimePurchaseWithRecovery(id) {
+        cancellations.push(id);
+        return { id, accountId: 9, minutes: 180, amount: 30000, paymentMethod: 'QR', status: 'CANCELLED' };
+      },
+      invalidateTimePurchaseQueries: async () => {},
+    },
+    '@/utils/apiError': { getApiErrorMessage: (error, fallback) => error?.message ?? fallback },
     '@/utils/accountQueries': { invalidateAccountQueries: async () => {} },
     '@/components/ui/GlassCard': { GlassCard: 'div' },
   });
-  const props = { open: true, onCancel() {}, onSuccess() {} };
+  const props = { open: true, onCancel() {}, onSuccess: (account, password) => successes.push({ account, password }) };
   const render = () => react.render(RegisterCustomerModal, props);
   const depositInput = () => expectType(find(render(), (node) => /Nhập số tiền nạp/.test(node.props.placeholder ?? '')), VndAmountInput);
   return {
     messages,
+    dialogs,
     registrations,
+    qrRequests,
+    confirmations,
+    cancellations,
+    successes,
     depositInput,
     fill({ phone, name, deposit }) {
       find(render(), (node) => node.props.id === 'reg-phone').props.onChange({ target: { value: phone } });
@@ -253,7 +313,12 @@ async function registrationForm() {
       find(render(), (node) => node.type === 'button' && textOf(node).includes('Số khác')).props.onClick();
       depositInput().props.onChange(deposit);
     },
+    payBy: (method) => find(render(), (node) => node.type === 'test-radio-group').props.onChange({ target: { value: method } }),
     submit: () => find(render(), (node) => node.type === 'form').props.onSubmit({ preventDefault() {} }),
+    text: () => textOf(render()),
+    click: (label) => find(render(), (node) => node.type === 'test-button' && textOf(node).includes(label)).props.onClick(),
+    // The modal's own close button (X).
+    close: () => find(render(), (node) => node.type === 'test-modal').props.onCancel(),
   };
 }
 
@@ -414,6 +479,21 @@ test('POS page submits a whole amount unchanged', async () => {
   assert.equal(page.submissions[0].minutes, 180);
 });
 
+test('POS page "Chờ tiền" lists every purchase still waiting for money, oldest first', async () => {
+  const page = await sellTimePage();
+  await page.recentQuery().queryFn();
+  page.click('Chờ tiền');
+  const pending = page.recentQuery();
+  // The page runs in its own vm context: copy its arrays and objects into this one before comparing them.
+  // Same key prefix, so everything that refreshes the recent list also refreshes this view.
+  assert.deepEqual([...pending.queryKey], ['staff-recent-time-purchases', 'PENDING']);
+  await pending.queryFn();
+  assert.deepEqual(page.listRequests.map((params) => ({ ...params })), [
+    { size: 10, sort: 'createdAt,desc' },
+    { status: 'PENDING_PAYMENT', size: 50, sort: 'createdAt,asc' },
+  ]);
+});
+
 test('registration flags a 10000.50 deposit, typed or reported as a number, and does not submit it', async () => {
   assert.ok(Number.isNaN(typedAmount('10000.50')), 'Typed 10000.50 must not be read as 10000.5 or 1000050');
   for (const reported of [typedAmount('10000.50'), 10000.5]) {
@@ -459,6 +539,74 @@ test('registration tells an empty deposit apart from a small one and sends neith
   await small.submit();
   assert.deepEqual(small.registrations, []);
   assert.match(small.messages.warning.join('\n'), /tối thiểu là 10\.000/);
+});
+
+async function qrRegistration(phone, name) {
+  const form = await registrationForm();
+  form.fill({ phone, name, deposit: 30000 });
+  form.payBy('QR');
+  await form.submit();
+  return form;
+}
+
+test('a QR registration shows the transfer code and the password, and does not report the deposit as paid', async () => {
+  const form = await qrRegistration('0912345673', 'Khách Chuyển Khoản');
+  assert.equal(form.registrations.length, 1);
+  assert.equal(form.registrations[0].paymentMethod, 'QR');
+  assert.deepEqual(form.qrRequests, [31], 'The QR must be for the purchase the registration created');
+  const shown = form.text();
+  assert.match(shown, /NAP GIO 31/);
+  assert.match(shown, /5678/, 'The cashier still has to tell the customer the password');
+  assert.match(shown, /có 0 phút/);
+  assert.deepEqual(form.dialogs, [], 'No "registered and topped up" dialog before the money arrives');
+  assert.deepEqual(form.successes, [], 'The caller must not move on while the QR is on screen');
+  assert.deepEqual(form.confirmations, []);
+  assert.deepEqual(form.cancellations, []);
+});
+
+test('confirming the transfer goes through the shared purchase confirmation, then hands the account back', async () => {
+  const form = await qrRegistration('0912345674', 'Khách Đã Chuyển');
+  await form.click('Khách đã chuyển khoản');
+  assert.deepEqual(form.confirmations, [31]);
+  assert.deepEqual(form.cancellations, []);
+  assert.equal(form.successes.length, 1);
+  assert.equal(form.successes[0].account.id, 9);
+  assert.equal(form.successes[0].password, '5678');
+  assert.equal(form.dialogs.length, 1);
+  assert.match(textOf(form.dialogs[0].content), /180 phút/, 'Minutes come from the confirmed purchase');
+});
+
+test('cancelling an unpaid QR deposit keeps the new account and says so', async () => {
+  const form = await qrRegistration('0912345675', 'Khách Bỏ Ngang');
+  await form.click('Hủy phiếu');
+  assert.deepEqual(form.cancellations, [31]);
+  assert.deepEqual(form.confirmations, []);
+  assert.match([...form.messages.info, ...form.messages.success].join('\n'), /vẫn được giữ/);
+  assert.deepEqual(form.messages.error, []);
+  assert.equal(form.successes.length, 1);
+  assert.deepEqual(form.dialogs, []);
+});
+
+test('leaving the QR for later, by button or by closing, keeps the purchase pending and says where to find it', async () => {
+  for (const leave of [(form) => form.click('Để sau'), (form) => form.close()]) {
+    const form = await qrRegistration('0912345676', 'Khách Chưa Chuyển');
+    await leave(form);
+    assert.deepEqual(form.confirmations, []);
+    assert.deepEqual(form.cancellations, []);
+    assert.equal(form.successes.length, 1);
+    assert.match([...form.messages.info, ...form.messages.warning].join('\n'), /Bán giờ chơi/);
+  }
+});
+
+test('a cash registration still reports the deposit at once and never asks for a QR', async () => {
+  const form = await registrationForm();
+  form.fill({ phone: '0912345677', name: 'Khách Tiền Mặt', deposit: 30000 });
+  await form.submit();
+  assert.equal(form.registrations[0].paymentMethod, 'CASH');
+  assert.deepEqual(form.qrRequests, []);
+  assert.equal(form.dialogs.length, 1);
+  assert.match(textOf(form.dialogs[0].content), /nạp thành công/);
+  assert.equal(form.successes.length, 1);
 });
 
 test('opening a saved item and saving it again keeps its price', async () => {

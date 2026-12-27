@@ -39,6 +39,7 @@ async function fixture() {
   let dropConfirm = false;
   let dropRead = false;
   let dropQr = false;
+  let failCancel = false;
 
   const timePurchaseApi = {
     async createTimePurchase(data, key) {
@@ -66,6 +67,7 @@ async function fixture() {
     },
     async cancelTimePurchase(id) {
       requests.push(['cancel', id]);
+      if (failCancel) throw new Error('Cancel request failed before reaching the server');
       const [key, purchase] = [...purchases.entries()].find(([, value]) => value.id === id);
       assert.equal(purchase.status, 'PENDING_PAYMENT');
       const canceled = { ...purchase, status: 'CANCELLED' };
@@ -98,8 +100,17 @@ async function fixture() {
     ...Object.fromEntries(Object.keys(module.namespace).map((key) => [key, module.namespace[key]])),
     purchases, requests,
     credits: () => credits,
-    faults: (options) => ({ dropCreate = false, dropConfirm = false, dropRead = false, dropQr = false } = options),
+    faults: (options) => ({
+      dropCreate = false, dropConfirm = false, dropRead = false, dropQr = false, failCancel = false,
+    } = options),
   };
+}
+
+// The pending QR deposit a registration creates: no Idempotency-Key and no saved sale attempt.
+function registrationDeposit(pos) {
+  const deposit = { accountId: 9, minutes: 120, amount: 20000, paymentMethod: 'QR', id: 41, status: 'PENDING_PAYMENT' };
+  pos.purchases.set('registration-41', deposit);
+  return deposit.id;
 }
 
 test('a lost create response reuses the saved UUID and original sale details', async () => {
@@ -212,4 +223,33 @@ test('cancel reports a sale that had already committed without canceling it', as
   assert.equal(pos.usePendingTimePurchase(cashier), null);
   assert.equal(pos.credits(), 60);
   assert.deepEqual(pos.requests.map(([step]) => step), ['create', 'confirm', 'read', 'create']);
+});
+
+test('a pending registration deposit is cancelled without crediting it', async () => {
+  const pos = await fixture();
+  const id = registrationDeposit(pos);
+  const canceled = await pos.cancelTimePurchaseWithRecovery(id);
+  assert.equal(canceled.status, 'CANCELLED');
+  assert.equal(pos.credits(), 0);
+  assert.deepEqual(pos.requests, [['cancel', id]]);
+});
+
+test('a cancel that loses to a confirmation returns the confirmed deposit, credited once', async () => {
+  const pos = await fixture();
+  const id = registrationDeposit(pos);
+  await pos.confirmTimePurchaseWithRecovery(id); // another cashier saw the money first
+  const current = await pos.cancelTimePurchaseWithRecovery(id);
+  assert.equal(current.status, 'CONFIRMED');
+  assert.equal(pos.credits(), 120);
+  assert.deepEqual(pos.requests.map(([step]) => step), ['confirm', 'cancel', 'read']);
+});
+
+test('a cancel that fails while the deposit is still pending is reported, not hidden', async () => {
+  const pos = await fixture();
+  const id = registrationDeposit(pos);
+  pos.faults({ failCancel: true });
+  await assert.rejects(pos.cancelTimePurchaseWithRecovery(id), /Cancel request failed/);
+  assert.equal(pos.purchases.get('registration-41').status, 'PENDING_PAYMENT');
+  assert.equal(pos.credits(), 0);
+  assert.deepEqual(pos.requests.map(([step]) => step), ['cancel', 'read']);
 });
