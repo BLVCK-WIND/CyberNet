@@ -93,7 +93,10 @@ public class AccountService {
      * Quy tắc nghiệp vụ bắt buộc:
      * - Khách phải nạp tối thiểu 10.000 VNĐ.
      * - Tự động quy đổi sang số phút chuẩn cơ sở (@ 10.000đ = 60 phút).
-     * - Tạo ngay giao dịch nạp giờ CONFIRMED gắn với nhân viên trực ca (staffId).
+     * - Tiền mặt: tạo ngay giao dịch nạp giờ CONFIRMED gắn với nhân viên trực ca (staffId) và cộng giờ.
+     * - VietQR: chưa ai thấy tiền về, nên tài khoản bắt đầu với 0 phút và phiếu nạp ở PENDING_PAYMENT.
+     *   Giờ chơi và doanh thu chỉ được ghi khi thu ngân xác nhận phiếu qua luồng xác nhận phiếu nạp
+     *   (TimePurchaseService.confirmTimePurchase). Khách bỏ ngang thì hủy phiếu; tài khoản vẫn được giữ.
      * - Ghi vết kiểm toán (AuditLog) để quản lý gian lận và đối soát camera.
      */
     @Transactional
@@ -103,6 +106,7 @@ public class AccountService {
         if (accountRepository.existsByPhone(cleanPhone)) {
             throw new IllegalArgumentException("Số điện thoại này đã được đăng ký trong hệ thống!");
         }
+        boolean awaitingTransfer = request.getPaymentMethod() == TimePurchase.PaymentMethod.QR;
 
         // 1. Phân giải mật khẩu: Nếu không nhập hoặc rỗng, mặc định lấy 4 số cuối của SĐT
         String rawPassword;
@@ -124,22 +128,27 @@ public class AccountService {
         account.setName(request.getName().trim());
         account.setPasswordHash(passwordEncoder.encode(rawPassword));
         account.setRole(Account.Role.CUSTOMER);
-        account.setRemainingMinutes(minutes);
+        // VietQR: chưa cộng phút nào cho tới khi thu ngân xác nhận tiền về
+        account.setRemainingMinutes(awaitingTransfer ? 0 : minutes);
         Account savedAccount = accountRepository.save(account);
 
         // 4. Tìm nhân viên thực hiện thu tiền & đăng ký
         Account staff = accountRepository.findById(staffId)
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy thông tin nhân viên với ID = " + staffId));
 
-        // 5. Tạo bản ghi giao dịch nạp tiền lần đầu (CONFIRMED)
+        // 5. Tạo bản ghi giao dịch nạp tiền lần đầu: tiền mặt CONFIRMED ngay, VietQR chờ xác nhận như mọi phiếu QR
         TimePurchase timePurchase = new TimePurchase();
         timePurchase.setAccount(savedAccount);
         timePurchase.setMinutes(minutes);
         timePurchase.setAmount(request.getInitialDeposit());
         timePurchase.setPaymentMethod(request.getPaymentMethod());
-        timePurchase.setStatus(TimePurchase.Status.CONFIRMED);
-        timePurchase.setConfirmedByStaff(staff);
-        timePurchase.setConfirmedAt(LocalDateTime.now());
+        if (awaitingTransfer) {
+            timePurchase.setStatus(TimePurchase.Status.PENDING_PAYMENT);
+        } else {
+            timePurchase.setStatus(TimePurchase.Status.CONFIRMED);
+            timePurchase.setConfirmedByStaff(staff);
+            timePurchase.setConfirmedAt(LocalDateTime.now());
+        }
         TimePurchase savedPurchase = timePurchaseRepository.save(timePurchase);
 
         // 6. Ghi vết kiểm toán (Audit Trail)
@@ -147,18 +156,23 @@ public class AccountService {
                 "REGISTER_CUSTOMER_WITH_DEPOSIT",
                 "Account",
                 savedAccount.getId(),
-                String.format("Đăng ký hội viên mới SĐT=%s, nạp đầu=%sđ (%dp) bởi staff=%s (ID=%d)",
-                        cleanPhone, request.getInitialDeposit(), minutes, staff.getName(), staff.getId())
+                awaitingTransfer
+                        ? String.format("Đăng ký hội viên mới SĐT=%s, phiếu nạp đầu #%d=%sđ (%dp) qua VietQR đang chờ xác nhận tiền về, bởi staff=%s (ID=%d)",
+                                cleanPhone, savedPurchase.getId(), request.getInitialDeposit(), minutes, staff.getName(), staff.getId())
+                        : String.format("Đăng ký hội viên mới SĐT=%s, nạp đầu=%sđ (%dp) bởi staff=%s (ID=%d)",
+                                cleanPhone, request.getInitialDeposit(), minutes, staff.getName(), staff.getId())
         );
 
+        String formattedDeposit = new DecimalFormat("#,###").format(request.getInitialDeposit());
         return RegisterCustomerResponse.builder()
                 .account(AccountResponse.fromEntity(savedAccount))
                 .initialPurchase(TimePurchaseResponse.fromEntity(savedPurchase))
                 .initialPassword(rawPassword)
-                .message(String.format("Đăng ký hội viên thành công! Đã nạp %s VNĐ (%d phút) cho khách %s",
-                        new DecimalFormat("#,###").format(request.getInitialDeposit()),
-                        minutes,
-                        savedAccount.getName()))
+                .message(awaitingTransfer
+                        ? String.format("Đã tạo hội viên %s. Phiếu nạp #%d (%s VNĐ, %d phút) đang chờ khách chuyển khoản; giờ chơi được cộng khi thu ngân xác nhận tiền về.",
+                                savedAccount.getName(), savedPurchase.getId(), formattedDeposit, minutes)
+                        : String.format("Đăng ký hội viên thành công! Đã nạp %s VNĐ (%d phút) cho khách %s",
+                                formattedDeposit, minutes, savedAccount.getName()))
                 .build();
     }
 

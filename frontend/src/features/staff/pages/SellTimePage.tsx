@@ -91,15 +91,21 @@ export const SellTimePage: React.FC = () => {
     refetchInterval: 10000,
   });
 
-  // 3. Lấy lịch sử giao dịch nạp giờ gần nhất (10 giao dịch mới nhất)
+  // 3. Lấy lịch sử giao dịch nạp giờ gần nhất (10 giao dịch mới nhất), hoặc mọi phiếu còn chờ tiền,
+  // cũ nhất trước, để phiếu chờ không bị phiếu mới đẩy khỏi danh sách (vd phiếu nạp QR lúc đăng ký).
+  const [purchaseView, setPurchaseView] = useState<'RECENT' | 'PENDING'>('RECENT');
+  const showPendingOnly = purchaseView === 'PENDING';
   const {
     data: timePurchasesData,
     isLoading: isLoadingPurchases,
     isFetching: isFetchingPurchases,
     refetch: refetchPurchases,
   } = useQuery({
-    queryKey: ['staff-recent-time-purchases'],
-    queryFn: () => timePurchaseApi.getTimePurchases({ size: 10, sort: 'createdAt,desc' }),
+    // Cùng tiền tố khóa: mọi chỗ làm mới danh sách gần đây cũng làm mới danh sách chờ tiền.
+    queryKey: showPendingOnly ? ['staff-recent-time-purchases', 'PENDING'] : ['staff-recent-time-purchases'],
+    queryFn: () => showPendingOnly
+      ? timePurchaseApi.getTimePurchases({ status: 'PENDING_PAYMENT', size: 50, sort: 'createdAt,asc' })
+      : timePurchaseApi.getTimePurchases({ size: 10, sort: 'createdAt,desc' }),
     refetchInterval: 10000,
   });
 
@@ -571,8 +577,31 @@ export const SellTimePage: React.FC = () => {
                 Lịch sử nạp giờ gần đây
               </h2>
               <span className="text-[11px] font-mono text-mist">
-                {recentPurchases.length} phiếu mới nhất
+                {showPendingOnly
+                  ? `${recentPurchases.length}/${timePurchasesData?.totalElements ?? 0} phiếu chờ tiền`
+                  : `${recentPurchases.length} phiếu mới nhất`}
               </span>
+            </div>
+
+            <div className="flex items-center gap-2 mb-3">
+              <Button
+                size="small"
+                type={showPendingOnly ? 'default' : 'primary'}
+                aria-pressed={!showPendingOnly}
+                onClick={() => setPurchaseView('RECENT')}
+                className="rounded-lg text-[11px] h-7"
+              >
+                Tất cả
+              </Button>
+              <Button
+                size="small"
+                type={showPendingOnly ? 'primary' : 'default'}
+                aria-pressed={showPendingOnly}
+                onClick={() => setPurchaseView('PENDING')}
+                className="rounded-lg text-[11px] h-7"
+              >
+                Chờ tiền
+              </Button>
             </div>
 
             {isLoadingPurchases ? (
@@ -586,7 +615,9 @@ export const SellTimePage: React.FC = () => {
             ) : recentPurchases.length === 0 ? (
               <div className="py-10 text-center">
                 <Coins className="w-10 h-10 text-mist/30 mx-auto mb-2" />
-                <p className="text-xs text-mist">Chưa có giao dịch nạp giờ nào hôm nay</p>
+                <p className="text-xs text-mist">
+                  {showPendingOnly ? 'Không còn phiếu nào chờ tiền' : 'Chưa có giao dịch nạp giờ nào hôm nay'}
+                </p>
               </div>
             ) : (
               <div className="space-y-2.5 max-h-[640px] overflow-y-auto pr-1">

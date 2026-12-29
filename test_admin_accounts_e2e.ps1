@@ -33,3 +33,35 @@ Invoke-E2ERequest DELETE "/api/accounts/$($customer.id)" -Status 400 -ErrorCode 
 Invoke-E2ERequest DELETE "/api/accounts/$($first.id)" -Status 204 -Headers $headers
 Invoke-E2ERequest GET "/api/accounts/$($first.id)" -Status 404 -ErrorCode NOT_FOUND -Headers $headers
 Write-Host 'PASS: account CRUD, duplicate phone and active/history protection.'
+
+# A QR deposit taken at registration waits for the cashier: no minutes until the transfer is confirmed.
+$staff = Connect-E2E STAFF
+function Register-E2EQrCustomer($Headers) {
+    $phone = New-E2EPhone
+    $registration = Invoke-E2ERequest POST '/api/accounts/register-with-deposit' -Status 201 -Headers $Headers -Body @{
+        phone = $phone; name = "E2E QR $phone"; initialDeposit = 20000; paymentMethod = 'QR'
+    }
+    Assert-E2E ($registration.account.remainingMinutes -eq 0) 'A QR registration credited minutes before the transfer was confirmed.'
+    Assert-E2E ($registration.initialPurchase.status -ceq 'PENDING_PAYMENT' -and $registration.initialPurchase.minutes -eq 120) 'A QR registration did not leave its 120-minute deposit pending.'
+    Assert-E2E ($null -eq $registration.initialPurchase.confirmedAt) 'A pending QR deposit already has a confirmation time.'
+    $registration
+}
+$paid = Register-E2EQrCustomer $staff
+$purchaseId = $paid.initialPurchase.id
+$qr = Invoke-E2ERequest GET "/api/time-purchases/$purchaseId/vietqr" -Headers $staff
+Assert-E2E ($qr.amount -ceq '20000' -and $qr.content -ceq "NAP GIO $purchaseId") 'The VietQR quote does not match the pending registration deposit.'
+$confirmed = Invoke-E2ERequest PATCH "/api/time-purchases/$purchaseId/confirm" -Headers $staff
+Assert-E2E ($confirmed.status -ceq 'CONFIRMED' -and $null -ne $confirmed.confirmedAt) 'Confirming the transfer did not confirm the deposit.'
+$credited = Invoke-E2ERequest GET "/api/accounts/$($paid.account.id)" -Headers $staff
+Assert-E2E ($credited.remainingMinutes -eq 120) 'Confirming the transfer did not credit 120 standard minutes.'
+Invoke-E2ERequest PATCH "/api/time-purchases/$purchaseId/confirm" -Status 400 -ErrorCode MALFORMED_REQUEST -Headers $staff
+$again = Invoke-E2ERequest GET "/api/accounts/$($paid.account.id)" -Headers $staff
+Assert-E2E ($again.remainingMinutes -eq 120) 'A second confirmation credited the deposit twice.'
+
+$abandoned = Register-E2EQrCustomer $staff
+$cancelled = Invoke-E2ERequest PATCH "/api/time-purchases/$($abandoned.initialPurchase.id)/cancel" -Headers $staff
+Assert-E2E ($cancelled.status -ceq 'CANCELLED') 'The abandoned QR deposit was not cancelled.'
+$kept = Invoke-E2ERequest GET "/api/accounts/$($abandoned.account.id)" -Headers $staff
+Assert-E2E ($kept.remainingMinutes -eq 0 -and $kept.role -ceq 'CUSTOMER') 'Cancelling the QR deposit changed or removed the new account.'
+Invoke-E2ERequest PATCH "/api/time-purchases/$($abandoned.initialPurchase.id)/confirm" -Status 400 -ErrorCode MALFORMED_REQUEST -Headers $staff
+Write-Host 'PASS: QR registration deposit waits for the cashier; confirm credits once, cancel keeps the account.'

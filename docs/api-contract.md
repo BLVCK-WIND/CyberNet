@@ -1172,7 +1172,7 @@ Trên POS, đóng cửa sổ VietQR vẫn cho phép tiếp tục cùng phiếu. 
 #### 4.2. Thu Ngân Xác Nhận Nạp Giờ
 
 Phản hồi xác nhận và chi tiết phiếu có thể trả thêm `appliedSessionId`, `appliedPricePerHour` và `appliedMachineMinutes`. Chúng ghi lại phiên, đơn giá và số phút chơi được gia hạn tại lúc duyệt. Khi khách đang nghỉ, số phút chuẩn được cộng vào tài khoản, `appliedMachineMinutes` bằng `0` và hai trường còn lại là `null`. Phiếu tạo trước migration có thể để trống cả ba trường.
-- **Sử dụng tại:** `MS-2.9` (Confirm Nạp Giờ).
+- **Sử dụng tại:** `MS-2.9` (Confirm Nạp Giờ), modal Đăng ký hội viên (phiếu nạp đầu bằng VietQR, xem 7.2a).
 - **Quyền hạn:** `STAFF`, `ADMIN`
 - **Request:**
   - Method: `PATCH`
@@ -1201,9 +1201,43 @@ Phản hồi xác nhận và chi tiết phiếu có thể trả thêm `appliedSe
   "confirmedAt": "2026-10-21T12:40:23.0424692"
 }
 ```
+- **Hai yêu cầu cùng lúc:** backend khóa dòng phiếu (`SELECT … FOR UPDATE`) rồi mới kiểm tra trạng thái. Hai lần xác nhận cùng lúc thì một lần thành công, lần kia nhận `400`; giờ chỉ được cộng một lần. Xác nhận và hủy (4.3) cùng lúc cũng chỉ một bên thành công.
 - **Mã lỗi có thể gặp:**
   - `404 NOT_FOUND`: Phiếu nạp không tồn tại.
-  - `400 MALFORMED_REQUEST`: Phiếu nạp đã được xác nhận trước đó.
+  - `400 MALFORMED_REQUEST`: Phiếu nạp không còn chờ thanh toán (đã xác nhận hoặc đã hủy). Số dư không đổi. Nếu mất phản hồi, đọc lại phiếu qua `GET /api/time-purchases/{id}`: thấy `CONFIRMED` là đã xong.
+
+---
+
+#### 4.3. Hủy Phiếu Nạp Đang Chờ
+- **Sử dụng tại:** `MS-2.9` (nút Hủy trong lịch sử nạp giờ), modal Đăng ký hội viên (khách bỏ ngang phiếu nạp đầu bằng VietQR).
+- **Quyền hạn:** `STAFF`, `ADMIN`
+- **Request:**
+  - Method: `PATCH`
+  - URL: `/api/time-purchases/{id}/cancel`
+- Chỉ chuyển phiếu `PENDING_PAYMENT` sang `CANCELLED`. Không đổi số dư, không ghi doanh thu. Hủy phiếu nạp đầu không xóa tài khoản vừa đăng ký.
+- **Response Ví dụ Thực Tế (200 OK):**
+```json
+{
+  "id": 12,
+  "accountId": 16,
+  "accountName": "Nguyễn Văn B",
+  "accountPhone": "0912345678",
+  "minutes": 120,
+  "amount": 20000.00,
+  "paymentMethod": "QR",
+  "status": "CANCELLED",
+  "confirmedByStaffId": null,
+  "confirmedByStaffName": null,
+  "createdAt": "2026-12-27T19:49:42",
+  "confirmedAt": null,
+  "appliedMachineMinutes": null,
+  "appliedPricePerHour": null,
+  "appliedSessionId": null
+}
+```
+- **Mã lỗi có thể gặp:**
+  - `404 NOT_FOUND`: Phiếu nạp không tồn tại.
+  - `400 MALFORMED_REQUEST`: Phiếu không còn chờ thanh toán (đã xác nhận hoặc đã hủy). POS đọc lại phiếu: nếu đã `CONFIRMED` thì báo phiếu đã thanh toán, không hủy.
 
 ---
 
@@ -1464,6 +1498,66 @@ Phản hồi xác nhận và chi tiết phiếu có thể trả thêm `appliedSe
 - **Mã lỗi có thể gặp:**
   - `400 VALIDATION_ERROR`: SĐT sai định dạng hoặc password < 6 ký tự.
   - `400 MALFORMED_REQUEST`: Số điện thoại đã được đăng ký.
+
+---
+
+#### 7.2a. Đăng Ký Hội Viên Tại Quầy Kèm Nạp Lần Đầu
+- **Sử dụng tại:** modal Đăng ký hội viên (Bán giờ chơi, Mở máy, Tài khoản, Bảng điều khiển nhân viên).
+- **Quyền hạn:** `STAFF`, `ADMIN`. Tài khoản tạo ra luôn là `CUSTOMER`.
+- **Request:**
+  - Method: `POST`
+  - URL: `/api/accounts/register-with-deposit`
+  - Body:
+    ```json
+    {
+      "phone": "0912345678",
+      "name": "Nguyễn Văn B",
+      "password": "",
+      "initialDeposit": 20000,
+      "paymentMethod": "QR"
+    }
+    ```
+  - `phone` 9–11 chữ số, `name` 2–100 ký tự. Bỏ trống `password` thì mật khẩu là 4 số cuối SĐT (trả về ở `initialPassword`). `initialDeposit` là số nguyên VNĐ, tối thiểu `10000`; 10.000đ = 60 phút chuẩn, làm tròn xuống.
+- **Theo phương thức thu tiền:**
+  - `CASH`: cộng giờ ngay. `initialPurchase` ở `CONFIRMED`, có `confirmedByStaffId` và `confirmedAt`.
+  - `QR`: tài khoản được tạo ngay với `remainingMinutes = 0`. `initialPurchase` ở `PENDING_PAYMENT`, `confirmedByStaffId` và `confirmedAt` là `null`. Lấy mã qua `GET /api/time-purchases/{id}/vietqr` (nội dung `NAP GIO <id>`). Khi tiền về, thu ngân xác nhận bằng 4.2: lúc đó mới cộng giờ và ghi doanh thu QR. Khách bỏ ngang thì hủy bằng 4.3: tài khoản vẫn giữ, 0 phút.
+  - Phiếu còn chờ tìm lại ở Bán giờ chơi → Lịch sử nạp giờ gần đây, nút "Chờ tiền": `GET /api/time-purchases?status=PENDING_PAYMENT&size=50&sort=createdAt,asc`, phiếu cũ nhất trước.
+- **Response Ví dụ Thực Tế (201 Created, `QR`):**
+```json
+{
+  "account": {
+    "id": 16,
+    "phone": "0912345678",
+    "name": "Nguyễn Văn B",
+    "role": "CUSTOMER",
+    "remainingMinutes": 0,
+    "createdAt": "2026-12-27T19:49:41.987111"
+  },
+  "initialPurchase": {
+    "id": 12,
+    "accountId": 16,
+    "accountName": "Nguyễn Văn B",
+    "accountPhone": "0912345678",
+    "minutes": 120,
+    "amount": 20000,
+    "paymentMethod": "QR",
+    "status": "PENDING_PAYMENT",
+    "confirmedByStaffId": null,
+    "confirmedByStaffName": null,
+    "createdAt": "2026-12-27T19:49:41.989557",
+    "confirmedAt": null,
+    "appliedMachineMinutes": null,
+    "appliedPricePerHour": null,
+    "appliedSessionId": null
+  },
+  "initialPassword": "5678",
+  "message": "Đã tạo hội viên Nguyễn Văn B. Phiếu nạp #12 (20,000 VNĐ, 120 phút) đang chờ khách chuyển khoản; giờ chơi được cộng khi thu ngân xác nhận tiền về."
+}
+```
+- **Mã lỗi có thể gặp:**
+  - `400 VALIDATION_ERROR`: SĐT hoặc tên sai định dạng, thiếu `paymentMethod`, `initialDeposit` dưới `10000` hoặc có phần lẻ (`10000.50`). Không lưu tài khoản hay phiếu nào.
+  - `400 MALFORMED_REQUEST`: Số điện thoại đã được đăng ký.
+  - `403 FORBIDDEN`: Không phải `STAFF` hoặc `ADMIN`.
 
 ---
 

@@ -2,7 +2,7 @@ import { invalidateAccountQueries } from '@/utils/accountQueries';
 import { isUsableNumber, vndAmountError, type FieldNumber } from '@/utils/vndAmount';
 import { VndAmountInput } from '@/components/common/VndAmountInput';
 import React, { useState } from 'react';
-import { Modal, Input, Button, Checkbox, App, Tag, Radio } from 'antd';
+import { Modal, Input, Button, Checkbox, App, Tag, Radio, type ModalProps } from 'antd';
 import {
   UserPlus,
   Phone,
@@ -13,16 +13,33 @@ import {
   Banknote,
   QrCode,
   Sparkles,
+  CheckCircle2,
+  RefreshCw,
 } from 'lucide-react';
 import { useQueryClient } from '@tanstack/react-query';
 import { accountApi } from '@/api/accountApi';
+import { orderApi } from '@/api/orderApi';
 import { GlassCard } from '@/components/ui/GlassCard';
+import { getApiErrorMessage } from '@/utils/apiError';
+import {
+  cancelTimePurchaseWithRecovery, confirmTimePurchaseWithRecovery, invalidateTimePurchaseQueries,
+} from '../hooks/useTimePurchaseSale';
 import type { Account } from '@/types/auth';
+import type { VietQrResponse } from '@/types/order';
+import type { TimePurchaseResponse } from '@/types/timePurchase';
 
 interface RegisterCustomerModalProps {
   open: boolean;
   onCancel: () => void;
+  // Gọi khi đã có tài khoản và thu ngân rời modal: tiền mặt ngay; VietQR sau khi xác nhận, hủy phiếu hoặc để sau.
   onSuccess: (newAccount: Account, initialPassword: string) => void;
+}
+
+// Đăng ký bằng VietQR: tài khoản đã tạo với 0 phút, phiếu nạp đầu chờ thu ngân xác nhận tiền về.
+interface AwaitingTransfer {
+  account: Account;
+  password: string;
+  purchase: TimePurchaseResponse;
 }
 
 const PRESET_DEPOSITS = [
@@ -51,6 +68,12 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'CASH' | 'QR'>('CASH');
   const [submitting, setSubmitting] = useState(false);
   const [showDepositError, setShowDepositError] = useState(false);
+  const [awaiting, setAwaiting] = useState<AwaitingTransfer | null>(null);
+  // Mã QR gắn với đúng phiếu của nó, để không bao giờ hiện mã của phiếu trước cho khách mới
+  const [vietQr, setVietQr] = useState<{ purchaseId: number; qr: VietQrResponse } | null>(null);
+  const [qrError, setQrError] = useState<string | null>(null);
+  const [qrBusy, setQrBusy] = useState<'QR' | 'CONFIRM' | 'CANCEL' | null>(null);
+  const busy = qrBusy != null;
 
   const currentDeposit = isCustomAmount ? customAmount : depositAmount;
   // Không còn quy định bội số 5.000: chỉ cần số nguyên VNĐ, tối thiểu 10.000.
@@ -82,7 +105,132 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
     setPaymentMethod('CASH');
   };
 
+  // Hộp báo đã tạo tài khoản và đã nạp: tiền mặt ngay lúc đăng ký, VietQR khi thu ngân xác nhận tiền về.
+  const showRegisteredDialog = (account: Account, password: string, amount: number, minutes: number) => {
+    modal.success({
+      title: (
+        <span className="text-sand font-heading font-bold text-base">
+          Đăng Ký Hội Viên Thành Công!
+        </span>
+      ),
+      content: (
+        <div className="space-y-3 pt-2 text-xs text-sand">
+          <p className="text-mist">
+            Hệ thống đã tạo tài khoản và nạp thành công{' '}
+            <strong className="text-gold font-bold">
+              {new Intl.NumberFormat('vi-VN').format(amount)} ₫
+            </strong>{' '}
+            ({minutes} phút chơi).
+          </p>
+
+          <div className="p-3 rounded-xl bg-midnight/90 border border-gold/30 font-mono space-y-1">
+            <div className="flex justify-between">
+              <span className="text-mist">Hội viên:</span>
+              <strong className="text-sand">{account.name}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-mist">Số điện thoại:</span>
+              <strong className="text-gold">{account.phone}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-mist">Mật khẩu:</span>
+              <Tag className="m-0 bg-gold/20 text-gold border-gold/40 font-bold font-mono">
+                {password}
+              </Tag>
+            </div>
+          </div>
+
+          <p className="text-[11px] text-mist/70 italic">
+            * Nhân viên vui lòng thông báo mật khẩu trên cho khách hàng.
+          </p>
+        </div>
+      ),
+      okText: 'Xác Nhận & Tiếp Tục',
+      okButtonProps: {
+        className: 'bg-gold hover:bg-gold-light text-midnight font-bold border-0',
+      },
+    });
+  };
+
+  const loadQr = async (purchaseId: number) => {
+    setQrBusy('QR');
+    setVietQr(null);
+    setQrError(null);
+    try {
+      const qr = await orderApi.generateTimePurchaseVietQR(purchaseId);
+      setVietQr({ purchaseId, qr });
+    } catch (err: unknown) {
+      setQrError(getApiErrorMessage(err, 'Không tạo được mã VietQR cho phiếu này.'));
+    } finally {
+      setQrBusy(null);
+    }
+  };
+
+  // Rời bước chờ chuyển khoản. Dù phiếu đã xác nhận, đã hủy hay còn chờ, tài khoản đã được tạo.
+  const leaveAwaitingTransfer = (registration: AwaitingTransfer) => {
+    setAwaiting(null);
+    setVietQr(null);
+    setQrError(null);
+    resetForm();
+    onSuccess(registration.account, registration.password);
+  };
+
+  const handleParkTransfer = () => {
+    if (!awaiting || busy) return;
+    message.info(
+      `Phiếu #TP-${awaiting.purchase.id} đang chờ tiền. Xử lý tiếp ở Bán giờ chơi → Lịch sử nạp giờ gần đây (nút "Chờ tiền").`
+    );
+    leaveAwaitingTransfer(awaiting);
+  };
+
+  // Cùng luồng xác nhận phiếu nạp như màn Bán giờ chơi: phiếu bị khóa, giờ chỉ được cộng một lần.
+  const handleConfirmTransfer = async () => {
+    if (!awaiting || busy) return;
+    const registration = awaiting;
+    setQrBusy('CONFIRM');
+    try {
+      const confirmed = await confirmTimePurchaseWithRecovery(registration.purchase.id);
+      await invalidateTimePurchaseQueries(queryClient);
+      showRegisteredDialog(registration.account, registration.password, confirmed.amount, confirmed.minutes);
+      leaveAwaitingTransfer(registration);
+    } catch (err: unknown) {
+      message.error(getApiErrorMessage(err, 'Không thể xác nhận phiếu nạp. Vui lòng kiểm tra lại phiếu trước khi thử lại!'));
+    } finally {
+      setQrBusy(null);
+    }
+  };
+
+  // Khách bỏ ngang: chỉ hủy phiếu, tài khoản vẫn giữ.
+  const handleCancelTransfer = async () => {
+    if (!awaiting || busy) return;
+    const registration = awaiting;
+    setQrBusy('CANCEL');
+    try {
+      const current = await cancelTimePurchaseWithRecovery(registration.purchase.id);
+      await invalidateTimePurchaseQueries(queryClient);
+      if (current.status === 'CONFIRMED') {
+        // Thu ngân khác đã xác nhận tiền về trước: phiếu đã thanh toán và giờ đã được cộng đúng một lần.
+        message.warning(`Phiếu #TP-${current.id} đã được xác nhận thanh toán nên không hủy.`);
+        showRegisteredDialog(registration.account, registration.password, current.amount, current.minutes);
+      } else {
+        message.info(
+          `Đã hủy phiếu #TP-${registration.purchase.id}. Tài khoản ${registration.account.phone} vẫn được giữ, 0 phút.`
+        );
+      }
+      leaveAwaitingTransfer(registration);
+    } catch (err: unknown) {
+      message.error(getApiErrorMessage(err, 'Không thể hủy phiếu nạp lúc này!'));
+    } finally {
+      setQrBusy(null);
+    }
+  };
+
   const handleClose = () => {
+    // Đóng ở bước chờ chuyển khoản cũng là "Để sau": phiếu vẫn chờ và tìm lại được ở Bán giờ chơi.
+    if (awaiting) {
+      handleParkTransfer();
+      return;
+    }
     resetForm();
     onCancel();
   };
@@ -132,51 +280,16 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
         queryClient.invalidateQueries({ queryKey: ['admin-stats-summary'] }),
       ]);
 
+      if (res.initialPurchase.status === 'PENDING_PAYMENT') {
+        // VietQR: chưa thu tiền. Ở lại bước QR cho tới khi thu ngân xác nhận, hủy phiếu hoặc để sau.
+        setAwaiting({ account: res.account, password: res.initialPassword, purchase: res.initialPurchase });
+        await loadQr(res.initialPurchase.id);
+        return;
+      }
+
       const initialPw = res.initialPassword;
 
-      modal.success({
-        title: (
-          <span className="text-sand font-heading font-bold text-base">
-            Đăng Ký Hội Viên Thành Công!
-          </span>
-        ),
-        content: (
-          <div className="space-y-3 pt-2 text-xs text-sand">
-            <p className="text-mist">
-              Hệ thống đã tạo tài khoản và nạp thành công{' '}
-              <strong className="text-gold font-bold">
-                {new Intl.NumberFormat('vi-VN').format(currentDeposit)} ₫
-              </strong>{' '}
-              ({standardMinutes} phút chơi).
-            </p>
-
-            <div className="p-3 rounded-xl bg-midnight/90 border border-gold/30 font-mono space-y-1">
-              <div className="flex justify-between">
-                <span className="text-mist">Hội viên:</span>
-                <strong className="text-sand">{res.account.name}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-mist">Số điện thoại:</span>
-                <strong className="text-gold">{res.account.phone}</strong>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-mist">Mật khẩu:</span>
-                <Tag className="m-0 bg-gold/20 text-gold border-gold/40 font-bold font-mono">
-                  {initialPw}
-                </Tag>
-              </div>
-            </div>
-
-            <p className="text-[11px] text-mist/70 italic">
-              * Nhân viên vui lòng thông báo mật khẩu trên cho khách hàng.
-            </p>
-          </div>
-        ),
-        okText: 'Xác Nhận & Tiếp Tục',
-        okButtonProps: {
-          className: 'bg-gold hover:bg-gold-light text-midnight font-bold border-0',
-        },
-      });
+      showRegisteredDialog(res.account, initialPw, currentDeposit, standardMinutes);
 
       onSuccess(res.account, initialPw);
       resetForm();
@@ -190,26 +303,139 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
     }
   };
 
+  // Cùng một khung cho form đăng ký và bước chờ chuyển khoản
+  const modalFrame: ModalProps = {
+    open,
+    onCancel: handleClose,
+    footer: null,
+    centered: true,
+    mask: { closable: false },
+    // Đang tạo mã, xác nhận hay hủy phiếu thì không cho đóng giữa chừng
+    closable: !busy,
+    keyboard: !busy,
+    width: 540,
+    styles: {
+      body: {
+        backgroundColor: '#202332',
+        padding: 0,
+        borderRadius: 16,
+      },
+      mask: {
+        backgroundColor: 'rgba(0, 0, 0, 0.75)',
+        backdropFilter: 'blur(4px)',
+      },
+    },
+  };
+
+  if (awaiting) {
+    const shownQr = vietQr?.purchaseId === awaiting.purchase.id ? vietQr.qr : null;
+    return (
+      <Modal {...modalFrame}>
+        <div className="p-6 text-sand select-none space-y-4 text-center">
+          <div className="border-b border-mist/20 pb-3">
+            <Tag color="cyan" className="font-bold text-xs px-2.5 py-0.5 rounded-full mb-1">
+              Phiếu #TP-{awaiting.purchase.id} • Chờ chuyển khoản
+            </Tag>
+            <h2 className="text-base font-bold font-heading text-sand">
+              Đã tạo hội viên {awaiting.account.name}
+            </h2>
+            <p className="text-xs text-mist">
+              Tài khoản đang có 0 phút. Giờ chơi chỉ được cộng khi bạn xác nhận tiền đã về.
+            </p>
+          </div>
+
+          {/* Mật khẩu vẫn phải báo cho khách, dù chưa thanh toán */}
+          <div className="p-3 rounded-xl bg-midnight/90 border border-gold/30 font-mono text-xs space-y-1 text-left">
+            <div className="flex justify-between">
+              <span className="text-mist">Số điện thoại:</span>
+              <strong className="text-gold">{awaiting.account.phone}</strong>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-mist">Mật khẩu:</span>
+              <Tag className="m-0 bg-gold/20 text-gold border-gold/40 font-bold font-mono">
+                {awaiting.password}
+              </Tag>
+            </div>
+          </div>
+
+          {shownQr ? (
+            <>
+              <div className="bg-white p-4 rounded-2xl max-w-[240px] mx-auto shadow-[0_4px_24px_rgba(0,0,0,0.5)]">
+                <img
+                  src={shownQr.qrUrl}
+                  alt="VietQR Napas247"
+                  className="w-full h-auto aspect-square object-contain"
+                />
+              </div>
+              <GlassCard className="p-3.5 rounded-xl border border-mist/20 text-xs text-mist space-y-1.5 max-w-sm mx-auto text-left">
+                <div className="flex justify-between">
+                  <span>Số tiền:</span>
+                  <strong className="text-gold font-mono text-sm">
+                    {new Intl.NumberFormat('vi-VN').format(awaiting.purchase.amount)} ₫
+                  </strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Nội dung CK:</span>
+                  <strong className="text-sand font-mono">{shownQr.content}</strong>
+                </div>
+                <div className="flex justify-between">
+                  <span>Cộng khi xác nhận:</span>
+                  <strong className="text-sand font-mono">{awaiting.purchase.minutes} phút</strong>
+                </div>
+              </GlassCard>
+            </>
+          ) : (
+            <div role="status" className="p-3 rounded-xl border border-mist/20 bg-slate/30 text-xs text-mist space-y-2">
+              <p>{qrError ?? 'Đang tạo mã VietQR...'}</p>
+              {qrError && (
+                <Button
+                  size="small"
+                  icon={<RefreshCw className="w-3.5 h-3.5" />}
+                  disabled={busy}
+                  onClick={() => loadQr(awaiting.purchase.id)}
+                  className="rounded-lg text-[11px]"
+                >
+                  Tạo lại mã
+                </Button>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-3 gap-2 pt-2">
+            <Button
+              onClick={handleParkTransfer}
+              disabled={busy}
+              className="h-11 rounded-xl text-xs bg-slate/40 border border-mist/25 text-sand"
+            >
+              Để sau
+            </Button>
+            <Button
+              danger
+              onClick={handleCancelTransfer}
+              loading={qrBusy === 'CANCEL'}
+              disabled={busy && qrBusy !== 'CANCEL'}
+              className="h-11 rounded-xl text-xs"
+            >
+              Hủy phiếu
+            </Button>
+            <Button
+              type="primary"
+              onClick={handleConfirmTransfer}
+              loading={qrBusy === 'CONFIRM'}
+              disabled={busy && qrBusy !== 'CONFIRM'}
+              icon={<CheckCircle2 className="w-4 h-4 text-midnight" />}
+              className="h-11 rounded-xl text-xs bg-gradient-to-r from-gold to-gold-dark text-midnight font-bold border-none"
+            >
+              Khách đã chuyển khoản
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    );
+  }
+
   return (
-    <Modal
-      open={open}
-      onCancel={handleClose}
-      footer={null}
-      centered
-      mask={{ closable: false }}
-      width={540}
-      styles={{
-        body: {
-          backgroundColor: '#202332',
-          padding: 0,
-          borderRadius: 16,
-        },
-        mask: {
-          backgroundColor: 'rgba(0, 0, 0, 0.75)',
-          backdropFilter: 'blur(4px)',
-        },
-      }}
-    >
+    <Modal {...modalFrame}>
       <div className="p-6 text-sand select-none space-y-5">
         {/* Header */}
         <div className="flex items-center gap-3 pb-4 border-b border-mist/20">
@@ -407,6 +633,12 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
                 </div>
               </Radio.Button>
             </Radio.Group>
+
+            {paymentMethod === 'QR' && (
+              <p className="mt-2 text-[11px] text-mist">
+                Tài khoản được tạo ngay với 0 phút. Giờ chơi chỉ được cộng khi bạn xác nhận khách đã chuyển khoản.
+              </p>
+            )}
           </div>
 
           {/* Action Buttons */}
@@ -428,7 +660,12 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
             >
               <Sparkles className="w-4 h-4 text-midnight" />
               <span>
-                Tạo Hội Viên & Thu {isUsableNumber(currentDeposit) ? new Intl.NumberFormat('vi-VN').format(currentDeposit) : '—'} ₫
+                {paymentMethod === 'QR' ? (
+                  // Chưa thu tiền ở bước này: chỉ tạo tài khoản và mã VietQR
+                  'Tạo hội viên & tạo mã VietQR'
+                ) : (
+                  <>Tạo Hội Viên & Thu {isUsableNumber(currentDeposit) ? new Intl.NumberFormat('vi-VN').format(currentDeposit) : '—'} ₫</>
+                )}
               </span>
             </Button>
           </div>

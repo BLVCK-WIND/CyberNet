@@ -1,4 +1,5 @@
 import type { ComputerZone } from '@/types/computer';
+import type { TimePurchaseResponse } from '@/types/timePurchase';
 
 export type Role = 'CUSTOMER' | 'STAFF' | 'ADMIN';
 
@@ -96,20 +97,8 @@ export interface RegisterCustomerWithDepositRequest {
 
 export interface RegisterCustomerResponse {
   account: Account;
-  initialPurchase: {
-    id: number;
-    accountId: number;
-    accountName: string;
-    accountPhone: string;
-    minutes: number;
-    amount: number;
-    paymentMethod: 'CASH' | 'QR';
-    status: string;
-    confirmedByStaffId: number | null;
-    confirmedByStaffName: string | null;
-    createdAt: string;
-    confirmedAt: string | null;
-  };
+  // CASH: CONFIRMED and already credited. QR: PENDING_PAYMENT until a cashier confirms the transfer.
+  initialPurchase: TimePurchaseResponse;
   initialPassword: string;
   message: string;
 }

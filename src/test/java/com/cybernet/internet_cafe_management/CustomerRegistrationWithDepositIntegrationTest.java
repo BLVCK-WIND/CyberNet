@@ -7,6 +7,8 @@ import com.cybernet.internet_cafe_management.entity.TimePurchase;
 import com.cybernet.internet_cafe_management.repository.AccountRepository;
 import com.cybernet.internet_cafe_management.repository.TimePurchaseRepository;
 import com.cybernet.internet_cafe_management.security.JwtService;
+import com.cybernet.internet_cafe_management.service.ReportService;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -16,19 +18,27 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.context.WebApplicationContext;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 
+import static com.cybernet.internet_cafe_management.config.CafeTimeZoneInitializer.CAFE_ZONE;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-@SpringBootTest
+// VietQR thử, giống BillingEdgeCasesIntegrationTest: phiếu nạp QR lúc đăng ký phải tạo được mã.
+@SpringBootTest(properties = {"payments.vietqr.bank-id=TESTBANK", "payments.vietqr.account-no=STAGING001"})
 public class CustomerRegistrationWithDepositIntegrationTest {
 
     @Autowired
@@ -50,6 +60,9 @@ public class CustomerRegistrationWithDepositIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @Autowired
+    private ReportService reportService;
 
     private String staffToken;
     private Account staff;
@@ -109,7 +122,7 @@ public class CustomerRegistrationWithDepositIntegrationTest {
     }
 
     @Test
-    @DisplayName("TC-REG-2: Đăng ký hội viên thành công với mật khẩu mặc định (4 số cuối của SĐT)")
+    @DisplayName("TC-REG-2: Mật khẩu mặc định (4 số cuối của SĐT); nạp QR chưa cộng giờ, phiếu chờ thu ngân xác nhận")
     @Transactional
     void testRegisterCustomer_Success_WithDefaultPassword_Last4Digits() throws Exception {
         String testPhone = "0977881234";
@@ -129,12 +142,104 @@ public class CustomerRegistrationWithDepositIntegrationTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.account.phone").value(testPhone))
-                .andExpect(jsonPath("$.account.remainingMinutes").value(120)) // 20.000 / 10.000 * 60 = 120p
+                // QR: chưa ai kiểm tiền về, nên tài khoản chưa có phút nào. 120 phút (20.000 / 10.000 * 60) chỉ nằm trên phiếu.
+                .andExpect(jsonPath("$.account.remainingMinutes").value(0))
                 .andExpect(jsonPath("$.initialPassword").value("1234"))
-                .andExpect(jsonPath("$.initialPurchase.status").value("CONFIRMED"));
+                .andExpect(jsonPath("$.initialPurchase.minutes").value(120))
+                .andExpect(jsonPath("$.initialPurchase.status").value("PENDING_PAYMENT"))
+                .andExpect(jsonPath("$.initialPurchase.confirmedByStaffId").value(nullValue()))
+                .andExpect(jsonPath("$.initialPurchase.confirmedAt").value(nullValue()));
 
         Account created = accountRepository.findByPhone(testPhone).orElseThrow();
         assertThat(passwordEncoder.matches("1234", created.getPasswordHash())).isTrue();
+        assertThat(created.getRemainingMinutes()).isZero();
+    }
+
+    @Test
+    @DisplayName("TC-REG-8: Nạp QR lúc đăng ký có mã VietQR; chỉ cộng giờ khi thu ngân xác nhận, xác nhận lần 2 bị từ chối")
+    @Transactional
+    void qrDepositIsCreditedOnlyWhenStaffConfirmsTheTransfer() throws Exception {
+        JsonNode registration = registerWithQr(uniquePhone(), 20000);
+        long accountId = registration.at("/account/id").asLong();
+        long purchaseId = registration.at("/initialPurchase/id").asLong();
+        assertThat(registration.at("/account/remainingMinutes").asInt()).as("minutes before payment").isZero();
+
+        mockMvc.perform(get("/api/time-purchases/{id}/vietqr", purchaseId)
+                        .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.amount").value("20000"))
+                .andExpect(jsonPath("$.content").value("NAP GIO " + purchaseId));
+
+        mockMvc.perform(patch("/api/time-purchases/{id}/confirm", purchaseId)
+                        .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CONFIRMED"))
+                .andExpect(jsonPath("$.minutes").value(120))
+                .andExpect(jsonPath("$.confirmedByStaffId").value(staff.getId()))
+                .andExpect(jsonPath("$.confirmedAt").isNotEmpty());
+        assertThat(accountRepository.findById(accountId).orElseThrow().getRemainingMinutes()).isEqualTo(120);
+
+        mockMvc.perform(patch("/api/time-purchases/{id}/confirm", purchaseId)
+                        .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isBadRequest());
+        assertThat(accountRepository.findById(accountId).orElseThrow().getRemainingMinutes()).isEqualTo(120);
+    }
+
+    @Test
+    @DisplayName("TC-REG-9: Khách bỏ ngang: hủy phiếu nạp QR, tài khoản vẫn giữ với 0 phút và phiếu không xác nhận lại được")
+    @Transactional
+    void abandonedQrDepositIsCancelledAndTheAccountIsKept() throws Exception {
+        String testPhone = uniquePhone();
+        long purchaseId = registerWithQr(testPhone, 20000).at("/initialPurchase/id").asLong();
+
+        mockMvc.perform(patch("/api/time-purchases/{id}/cancel", purchaseId)
+                        .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        Account kept = accountRepository.findByPhone(testPhone).orElseThrow();
+        assertThat(kept.getRole()).isEqualTo(Account.Role.CUSTOMER);
+        assertThat(kept.getRemainingMinutes()).isZero();
+
+        mockMvc.perform(patch("/api/time-purchases/{id}/confirm", purchaseId)
+                        .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isBadRequest());
+        assertThat(accountRepository.findByPhone(testPhone).orElseThrow().getRemainingMinutes()).isZero();
+    }
+
+    @Test
+    @DisplayName("TC-REG-10: Doanh thu QR của phiếu nạp lúc đăng ký chỉ được ghi khi thu ngân xác nhận")
+    @Transactional
+    void qrDepositRevenueIsRecordedOnlyAfterConfirmation() throws Exception {
+        LocalDate start = LocalDate.now(CAFE_ZONE).minusDays(1);
+        LocalDate end = start.plusDays(2);
+        BigDecimal baseline = reportService.getRevenueSummary(start, end).getQrRevenue();
+
+        long purchaseId = registerWithQr(uniquePhone(), 20000).at("/initialPurchase/id").asLong();
+        assertThat(reportService.getRevenueSummary(start, end).getQrRevenue())
+                .as("QR revenue before the transfer is confirmed").isEqualByComparingTo(baseline);
+
+        mockMvc.perform(patch("/api/time-purchases/{id}/confirm", purchaseId)
+                        .header("Authorization", "Bearer " + staffToken))
+                .andExpect(status().isOk());
+        assertThat(reportService.getRevenueSummary(start, end).getQrRevenue())
+                .as("QR revenue after confirmation").isEqualByComparingTo(baseline.add(BigDecimal.valueOf(20000)));
+    }
+
+    private JsonNode registerWithQr(String phone, long deposit) throws Exception {
+        RegisterCustomerWithDepositRequest request = RegisterCustomerWithDepositRequest.builder()
+                .phone(phone)
+                .name("Khách Nạp QR")
+                .initialDeposit(BigDecimal.valueOf(deposit))
+                .paymentMethod(TimePurchase.PaymentMethod.QR)
+                .build();
+        MvcResult result = mockMvc.perform(post("/api/accounts/register-with-deposit")
+                        .header("Authorization", "Bearer " + staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isCreated())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8));
     }
 
     @Test
