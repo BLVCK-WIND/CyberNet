@@ -4,6 +4,7 @@ import com.cybernet.internet_cafe_management.dto.request.CreateTimePurchaseReque
 import com.cybernet.internet_cafe_management.dto.response.PageResponse;
 import com.cybernet.internet_cafe_management.dto.response.TimePurchaseResponse;
 import com.cybernet.internet_cafe_management.entity.Account;
+import com.cybernet.internet_cafe_management.entity.PlaytimeMinutes;
 import com.cybernet.internet_cafe_management.entity.TimePurchase;
 import com.cybernet.internet_cafe_management.entity.TimePurchase.Status;
 import com.cybernet.internet_cafe_management.exception.DomainException;
@@ -22,6 +23,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @Slf4j
@@ -78,6 +80,9 @@ public class TimePurchaseService {
             }
         }
 
+        // Only a new sale is checked. A purchase saved before this rule can still be replayed, confirmed or cancelled.
+        requireMatchingMinutes(request);
+
         // Tìm tài khoản khách hàng được cộng giờ
         Account customer = accountRepository.findById(request.getAccountId())
                 .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy tài khoản khách hàng với ID = " + request.getAccountId()));
@@ -102,6 +107,16 @@ public class TimePurchaseService {
         log.info("TimePurchase: Tạo yêu cầu nạp giờ [ID={}] cho tài khoản [{}], số phút: {}, số tiền: {} VND, phương thức: {}",
                 saved.getId(), customer.getPhone(), saved.getMinutes(), saved.getAmount(), saved.getPaymentMethod());
         return TimePurchaseResponse.fromEntity(saved);
+    }
+
+    private void requireMatchingMinutes(CreateTimePurchaseRequest request) {
+        int expected = PlaytimeMinutes.forAmount(request.getAmount());
+        if (request.getMinutes() != expected) {
+            throw new DomainException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR,
+                    String.format(Locale.forLanguageTag("vi-VN"),
+                            "Số phút (%d) không khớp số tiền %,dđ: 10.000đ = 60 phút, nên phải là %d phút.",
+                            request.getMinutes(), request.getAmount().toBigInteger(), expected));
+        }
     }
 
     private String normalizeIdempotencyKey(String header) {

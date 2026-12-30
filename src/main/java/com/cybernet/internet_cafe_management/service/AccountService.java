@@ -10,6 +10,7 @@ import com.cybernet.internet_cafe_management.dto.response.PageResponse;
 import com.cybernet.internet_cafe_management.dto.response.RegisterCustomerResponse;
 import com.cybernet.internet_cafe_management.dto.response.TimePurchaseResponse;
 import com.cybernet.internet_cafe_management.entity.Account;
+import com.cybernet.internet_cafe_management.entity.PlaytimeMinutes;
 import com.cybernet.internet_cafe_management.entity.Session;
 import com.cybernet.internet_cafe_management.entity.TimePurchase;
 import com.cybernet.internet_cafe_management.exception.ResourceNotFoundException;
@@ -24,7 +25,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -117,10 +117,7 @@ public class AccountService {
         }
 
         // 2. Tính số phút chuẩn Standard cơ sở (10.000đ = 60 phút)
-        int minutes = request.getInitialDeposit()
-                .multiply(BigDecimal.valueOf(60))
-                .divide(BigDecimal.valueOf(10000), 0, RoundingMode.FLOOR)
-                .intValue();
+        int minutes = PlaytimeMinutes.forAmount(request.getInitialDeposit());
 
         // 3. Tạo tài khoản hội viên mới (Cố định vai trò CUSTOMER, không cho phép gán vai trò khác)
         Account account = new Account();
