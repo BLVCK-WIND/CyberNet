@@ -106,7 +106,7 @@ class BillingEdgeCasesIntegrationTest {
         LocalDate end = start.plusDays(2);
         BigDecimal baseline = reports.getRevenueSummary(start, end).getTotalTimePurchaseRevenue();
         MvcResult sale = createPurchase("10000", "CASH");
-        MvcResult abandoned = createPurchase("20000", "CASH");
+        MvcResult abandoned = createPurchase(120, "20000", "CASH");
         assertEquals(201, sale.getResponse().getStatus());
         assertEquals(201, abandoned.getResponse().getStatus());
         long saleId = readId(sale);
@@ -195,11 +195,15 @@ class BillingEdgeCasesIntegrationTest {
     }
 
     private MvcResult createPurchase(String amount, String method) throws Exception {
+        return createPurchase(60, amount, method);
+    }
+
+    private MvcResult createPurchase(int minutes, String amount, String method) throws Exception {
         return mvc.perform(post("/api/time-purchases").header("Authorization", staffToken())
                         .header("Idempotency-Key", UUID.randomUUID().toString())
                         .contentType(MediaType.APPLICATION_JSON).content("""
-                                {"accountId":%d,"minutes":60,"amount":%s,"paymentMethod":"%s"}
-                                """.formatted(customer.getId(), amount, method)))
+                                {"accountId":%d,"minutes":%d,"amount":%s,"paymentMethod":"%s"}
+                                """.formatted(customer.getId(), minutes, amount, method)))
                 .andReturn();
     }
 
