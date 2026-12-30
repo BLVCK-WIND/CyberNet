@@ -74,7 +74,7 @@ This section supersedes older snapshot claims below. Source manifests declare Ja
 ## 4. RESTful API Standards
 - `POST`: Tạo mới tài nguyên $\rightarrow$ Trả về `201 Created` (kèm body).
 - `GET`: Lấy dữ liệu $\rightarrow$ Trả về `200 OK`.
-- `PATCH`: Cập nhật một phần trạng thái (confirm, extend, cancel) $\rightarrow$ Trả về `200 OK`.
+- `PATCH`: Cập nhật một phần trạng thái (confirm, transfer, cancel) $\rightarrow$ Trả về `200 OK`.
 - `PUT`: Cập nhật toàn bộ $\rightarrow$ Trả về `200 OK`.
 - `DELETE`: Xóa tài nguyên $\rightarrow$ Trả về `204 No Content`.
 - URL theo danh từ số nhiều: `/api/orders`, `/api/computers`, `/api/sessions`.

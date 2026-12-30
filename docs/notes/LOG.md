@@ -1,5 +1,32 @@
 # 📒 Nhật ký học tập & phát triển — Dự án CyberNet
 
+### 30/12/2026 — C1: bỏ API gia hạn phiên không qua phiếu
+
+Nhánh `fix/v1-c1-remove-session-extend`, tách từ `main` = `fdc4827` (sau PR #13). Commit trên máy, **chưa push**.
+
+| Commit | Nội dung |
+|---|---|
+| `4a48e31` | `test`: thêm `PlaytimeCreditIntegrationTest`. STAFF và ADMIN gọi extend phải nhận `404`, số phút và `expiresAt` trong DB không đổi. Thêm ca xác nhận phiếu nạp phải gia hạn phiên đang chơi. |
+| `aae682a` | `fix`: xóa endpoint, `SessionService.extendSession`, `ExtendSessionRequest` và `sessionApi.extendSession`. |
+| commit docs | `docs`: PLAN, mô tả dự án, CONVENTIONS, STATUS, LOG. |
+
+- **Vấn đề.** `PATCH /api/sessions/{id}/extend` cho STAFF và ADMIN cộng số phút tùy ý vào tài khoản và phiên. Không tạo phiếu nạp, không ghi doanh thu, không ghi audit.
+- **Quyết định của người dùng.** Giờ chơi chỉ được cộng qua phiếu nạp hoặc đơn hàng đã xác nhận. Không có chức năng nhân viên tặng giờ. Khuyến mãi sẽ là combo trong menu, làm ở PR khác.
+- **Sửa.** Xóa hẳn endpoint, vì không màn hình, test hay script nào gọi. `applyPurchasedMinutes` giữ nguyên, luồng xác nhận phiếu nạp và đơn hàng vẫn dùng. Không có migration. Hai bản api-contract không nhắc endpoint này nên không phải sửa.
+
+**Đã xác minh (có lệnh và kết quả)**
+
+- **Test mới trên code cũ:** 3 ca, 2 đỏ. Cả STAFF và ADMIN nhận `200`, `remaining_minutes` từ 120 thành 180, `expires_at` lùi 60 phút. Ca phiếu nạp xanh ngay, vì nó ghi lại hành vi có sẵn.
+- **Sau khi sửa** (build `clean`): 3/3 xanh.
+- **`mvnw -B verify`:** 237 ca, 235 đạt. Chỉ còn 2 ca cũ: `topSellingReportUsesOneRowPerItemAfterCatalogRename` và `transferredSessionRemainsInBothMachinesHistory`. Lượt này chia 2 tiến trình (`-DforkCount=2`) và giới hạn heap, khác CI.
+- **Frontend:** 156 ca, 154 đạt, chỉ còn 2 ca cũ (refresh `503`, Clipboard). Lint 22 cảnh báo và 0 lỗi, build đạt.
+- **HTTP:** jar mới trên `127.0.0.1:18080` với DB thử. E2E assertion PASS, kịch bản in 10 dòng PASS. Gọi extend bằng token STAFF nhận `404`, không có token nhận `401`. Script chạy bằng Windows PowerShell 5.1, `test_admin_reports_e2e.ps1` chạy qua shim như lần trước.
+
+**Chưa xác minh**
+
+- CI chưa chạy vì nhánh chưa push.
+- Không biết endpoint này đã từng được dùng trên DB thật hay chưa, vì nó không để lại phiếu hay audit.
+
 ### 27/12/2026 — S4: nạp QR lúc đăng ký chờ thu ngân xác nhận tiền về
 
 Nhánh `fix/v1-s4-register-qr-pending`, tách từ `main` = `37c0c63` (sau PR #12). Commit trên máy, **chưa push**.

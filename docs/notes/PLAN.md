@@ -86,7 +86,7 @@ Khách quét QR tại bàn bằng điện thoại
 - Kết thúc phiên thay khách
 - Huỷ đơn hàng
 - Cập nhật trạng thái máy (MAINTENANCE)
-- Thêm giờ/tặng giờ cho khách
+- Bán thêm giờ cho khách qua phiếu nạp hoặc đơn hàng (không có chức năng tặng giờ)
 
 ### Báo cáo (cho Quản lý)
 - Doanh thu ngày/tuần/tháng
