@@ -1,7 +1,6 @@
 package com.cybernet.internet_cafe_management.controller;
 
 import com.cybernet.internet_cafe_management.dto.request.ComputerLoginRequest;
-import com.cybernet.internet_cafe_management.dto.request.ExtendSessionRequest;
 import com.cybernet.internet_cafe_management.dto.request.StartSessionRequest;
 import com.cybernet.internet_cafe_management.dto.request.TransferComputerRequest;
 import com.cybernet.internet_cafe_management.dto.response.PageResponse;
@@ -22,7 +21,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
-@Tag(name = "Session Management", description = "APIs quản lý phiên chơi máy trạm, mở máy, chuyển máy và gia hạn giờ")
+@Tag(name = "Session Management", description = "APIs quản lý phiên chơi máy trạm, mở máy, chuyển máy")
 @RestController
 @RequestMapping("/api/sessions")
 public class SessionController {
@@ -65,19 +64,6 @@ public class SessionController {
     @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
     public ResponseEntity<SessionResponse> endSession(@PathVariable Long id) {
         SessionResponse response = sessionService.endSession(id);
-        return ResponseEntity.ok(response);
-    }
-
-    /**
-     * 3. Gia hạn thêm giờ chơi cho phiên đang chạy (PATCH /api/sessions/{id}/extend)
-     */
-    @Operation(summary = "Gia hạn thêm giờ chơi", description = "Gia hạn thêm thời gian chơi cho một phiên đang ACTIVE.")
-    @PatchMapping("/{id}/extend")
-    @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
-    public ResponseEntity<SessionResponse> extendSession(
-            @PathVariable Long id,
-            @Valid @RequestBody ExtendSessionRequest request) {
-        SessionResponse response = sessionService.extendSession(id, request);
         return ResponseEntity.ok(response);
     }
 

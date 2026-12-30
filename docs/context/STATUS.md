@@ -1,4 +1,21 @@
-# Tiến độ hiện tại — 27/12/2026
+# Tiến độ hiện tại — 30/12/2026
+
+Mục này thay phần "còn mở" của bản 27/12/2026 bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
+
+- **Nhánh (đã xác minh qua git).** `main` = `origin/main` = `fdc4827` (PR #13, S4 đã merge). C1 nằm trên nhánh `fix/v1-c1-remove-session-extend`: `4a48e31` test đỏ, `aae682a` bản sửa, kèm commit docs này.
+- **C1: bỏ API cộng giờ không qua phiếu.**
+  - `PATCH /api/sessions/{id}/extend` đã bị xóa, gọi vào nhận `404`. Trước đó STAFF và ADMIN cộng được số phút tùy ý, không có phiếu, doanh thu hay audit.
+  - Giờ chơi chỉ được cộng qua phiếu nạp hoặc đơn hàng đã xác nhận. Không có chức năng nhân viên tặng giờ.
+  - Không màn hình nào dùng API này. Nạp thêm giờ tại quầy vẫn dùng phiếu nạp như cũ.
+- **Test trên máy (đã xác minh, MySQL 8.0.46 thử).**
+  - Backend 235/237 (thêm 3 ca), chỉ còn 2 ca đỏ cũ.
+  - Frontend 154/156, chỉ còn 2 ca đỏ cũ (refresh `503`, Clipboard). Lint 22 cảnh báo và 0 lỗi, build đạt.
+  - Kịch bản HTTP: 10 dòng PASS.
+- **Còn mở.** C2, refresh `503` cùng POS `401`, VietQR đơn món (kèm giá món tối thiểu), báo cáo món, lịch sử máy, Clipboard, `SCHEMA_SKELETON.md`.
+
+---
+
+# Tiến độ — 27/12/2026
 
 Mục này thay phần "còn mở" của bản 23/12/2026 bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
 

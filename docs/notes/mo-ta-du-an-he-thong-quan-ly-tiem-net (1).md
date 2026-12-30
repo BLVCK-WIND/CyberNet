@@ -74,7 +74,7 @@ Nhân viên và quản lý không thao tác qua mã QR như khách — họ đă
 - **Mở tài khoản cho khách mới**: nhập thông tin hội viên và ghi khoản nạp ban đầu tại quầy.
 - **Xem bảng theo dõi toàn bộ máy trong quán**: 1 màn hình tổng quan hiển thị tất cả máy, trạng thái đang trống/đang dùng/đang bảo trì, giúp nhân viên biết ngay còn máy nào trống để xếp cho khách mới.
 - **Xem và xác nhận các đơn hàng đang chờ**: danh sách đơn khách gọi, phân loại theo thanh toán QR hay tiền mặt, nhân viên xác nhận sau khi kiểm tra tiền đã về/đã nhận đủ.
-- **Thêm giờ chơi hoặc tạo đơn thủ công cho khách**: dùng trong trường hợp khách muốn thanh toán trực tiếp với nhân viên hoặc quán có khuyến mãi tặng giờ.
+- **Bán thêm giờ hoặc tạo đơn thủ công cho khách**: dùng khi khách muốn thanh toán trực tiếp với nhân viên. Giờ chỉ được cộng qua phiếu nạp hoặc đơn hàng đã xác nhận.
 - **Kết thúc phiên chơi thay khách**: nếu khách quên đăng xuất trước khi về, hoặc có sự cố với máy.
 - **Chuyển khách sang máy khác**: khi máy đang dùng gặp lỗi kỹ thuật, chuyển toàn bộ phiên (kèm giờ còn lại) sang máy trống khác mà không mất giờ khách đã mua.
 - **Huỷ đơn hàng**: khi khách đổi ý hoặc có sai sót lúc tạo đơn.
