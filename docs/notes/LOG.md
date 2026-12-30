@@ -9,7 +9,8 @@ Nhánh `fix/v1-computer-price-and-purchase-minutes`, tách từ `main` = `88daa4
 | `c4d833d` | `test`: tái hiện lỗi ở backend, frontend và 2 script HTTP. |
 | `842ffe9` | `fix`: quyền và nhật ký đổi giá máy, `PATCH /api/computers/{id}/status`, kiểm số phút của phiếu nạp, một hàm quy đổi `PlaytimeMinutes.forAmount`. |
 | `5e21f2f` | `fix`: nút bảo trì chỉ gửi trạng thái, một hàm quy đổi `standardMinutesFor`. |
-| commit docs | `docs`: api-contract (cả 2 bản), PLAN, fe-api-coverage, api-test.http, STATUS, LOG. |
+| `ecb022a` | `docs`: api-contract (cả 2 bản), PLAN, fe-api-coverage, api-test.http, STATUS, LOG. |
+| commit cuối | `fix`: `ComputerDetailDrawer` hiện lý do server từ chối đổi trạng thái máy. Test của ngăn này và của nút bảo trì ở `ManageComputersPage` dùng `getApiErrorMessage` thật. |
 
 - **Vấn đề.**
   - STAFF đổi được giá máy qua `PUT /api/computers/{id}` và tạo được máy với giá tùy ý. Không có nhật ký. Giá máy quyết định số phút khách chơi được.
@@ -28,7 +29,7 @@ Nhánh `fix/v1-computer-price-and-purchase-minutes`, tách từ `main` = `88daa4
 - **Test mới trên code cũ.** Backend 4 class: 37 ca, 18 đỏ (16 ca mới và 2 ca cũ). Frontend: 168 ca, 12 đỏ (10 ca mới và 2 ca cũ). Hai ca "hiện đúng thông báo của server" xanh ngay, nên hai màn bán giờ không phải sửa phần này.
 - **Sau khi sửa.**
   - `mvnw -B clean verify`: 258 ca, 256 đạt. Chỉ còn `topSellingReportUsesOneRowPerItemAfterCatalogRename` và `transferredSessionRemainsInBothMachinesHistory`. Chia 2 tiến trình và giới hạn heap, khác CI.
-  - Frontend: 168 ca, 166 đạt, chỉ còn 2 ca cũ (refresh `503`, Clipboard). Lint 22 cảnh báo và 0 lỗi, build đạt.
+  - Frontend: 170 ca, 168 đạt, chỉ còn 2 ca cũ (refresh `503`, Clipboard). Lint 22 cảnh báo và 0 lỗi, build đạt.
   - HTTP: jar mới trên `127.0.0.1:18080` với DB thử. E2E assertion PASS, kịch bản in 11 dòng PASS. Chạy bằng Windows PowerShell 5.1, `test_admin_reports_e2e.ps1` qua shim như lần trước.
 - **Làm hỏng khóa để thử test.** Đổi `findByIdWithLock` thành `findById` trong endpoint trạng thái, không commit: `aStatusChangeWaitsForASessionThatIsBeingOpened` đỏ (`200` thay vì `400`). Trả mã về thì xanh.
 - **Một lượt `verify` bị bỏ.** Lượt đầu ra 3 ca đỏ, ca thứ ba chính là ca khóa ở trên. File nguồn trả về có giờ sửa cũ hơn file class của bản đã làm hỏng, nên Maven báo "Nothing to compile" và chạy bản hỏng. `javap` xác nhận điều này. Sau khi thử kiểu này phải chạy `clean`.
@@ -49,7 +50,7 @@ Nhánh `fix/v1-computer-price-and-purchase-minutes`, tách từ `main` = `88daa4
 
 **Giới hạn biết trước, chưa làm**
 
-- `ComputerDetailDrawer` vẫn báo "Cập nhật trạng thái máy thất bại!" khi server từ chối, không hiện lý do.
+- Ba thao tác thêm, sửa, xóa máy ở `ManageComputersPage` vẫn đọc `err.response.data`, trong khi `axiosClient` trả thẳng body. Vì vậy chúng luôn hiện câu lỗi chung.
 
 ### 30/12/2026 — C1: bỏ API gia hạn phiên không qua phiếu
 

@@ -66,16 +66,19 @@ async function recordingApi(respond = async () => ({})) {
 }
 
 const machine = { id: 7, code: 'PC-07', pricePerHour: 10000, ipAddress: '10.0.0.7', zone: 'STANDARD', activeSession: null };
+// What axiosClient rejects with when the server refuses: the response body itself, so there is no error.response.
+const refusal = { status: 400, errorCode: 'ACTIVE_SESSION_EXISTS', message: 'Không thể đổi trạng thái khi máy đang có phiên chơi hoạt động!' };
 const useState = (initial) => [typeof initial === 'function' ? initial() : initial, () => {}];
 
-async function drawer(status) {
-  const { computerApi, requests } = await recordingApi();
+async function drawer(status, respond) {
+  const { computerApi, requests } = await recordingApi(respond);
+  const errors = [];
   const { ComputerDetailDrawer } = await load('../src/features/staff/components/ComputerDetailDrawer.tsx', {
     react: { default: React, useState },
     'react/jsx-runtime': jsxRuntime,
     antd: {
       Drawer: 'test-drawer', Button: 'test-button', Tag: 'span', Skeleton: 'div', Popconfirm: 'test-popconfirm',
-      App: { useApp: () => ({ message: { success() {}, error() {}, info() {} } }) },
+      App: { useApp: () => ({ message: { success() {}, error: (text) => errors.push(text), info() {} } }) },
     },
     'lucide-react': icons('Monitor User Wrench Zap Globe PlayCircle Square ArrowRightLeft CheckCircle2 AlertTriangle History X Phone Coins'),
     dayjs: { default: () => ({ format: () => '' }) },
@@ -84,9 +87,10 @@ async function drawer(status) {
     '@/api/computerApi': { computerApi },
     '@/components/ui/GlassCard': { GlassCard: 'div' },
     '@/components/common/ZoneBadge': { ZoneBadge: () => null },
+    '@/utils/apiError': await load('../src/utils/apiError.ts', {}),
   });
   const view = ComputerDetailDrawer({ open: true, computer: { ...machine, status }, onClose() {} });
-  return { view, requests };
+  return { view, requests, errors };
 }
 
 const button = (label) => (node) => node.type === 'test-button' && textOf(node).includes(label);
@@ -108,6 +112,18 @@ test('staff release a computer stuck in use without sending its price', async ()
   const { view, requests } = await drawer('IN_USE');
   await find(view, button('GIẢI PHÓNG MÁY')).props.onClick();
   assert.deepEqual(requests, statusOnly('AVAILABLE'));
+});
+
+test('the staff drawer shows why the server refused a status change', async () => {
+  const { view, errors } = await drawer('AVAILABLE', async () => { throw refusal; });
+  await find(view, (node) => node.type === 'test-popconfirm').props.onConfirm();
+  assert.deepEqual(errors, [refusal.message]);
+});
+
+test('the staff drawer keeps its own message when the server gives no reason', async () => {
+  const { view, errors } = await drawer('MAINTENANCE', async () => { throw { status: 500 }; });
+  await find(view, button('KHÔI PHỤC HOẠT ĐỘNG')).props.onClick();
+  assert.deepEqual(errors, ['Cập nhật trạng thái máy thất bại!']);
 });
 
 async function adminPage(respond) {
@@ -143,7 +159,7 @@ async function adminPage(respond) {
     '@/components/common/VndAmountInput': { VndAmountInput: () => null },
     '@/hooks/useDocumentTitle': { useDocumentTitle() {} },
     '@/utils/vndAmount': { vndFormRule: () => ({}), vndFromServer: Number },
-    '@/utils/apiError': { getApiErrorMessage: (error, fallback) => error?.message ?? fallback },
+    '@/utils/apiError': await load('../src/utils/apiError.ts', {}),
   });
   const table = find(ManageComputersPage({}), (node) => node.type === 'test-table');
   const actions = table.props.columns.find((column) => column.key === 'actions');
@@ -168,7 +184,6 @@ test('the admin maintenance toggle does not send the price the list was loaded w
 });
 
 test('the admin maintenance toggle shows why the server refused it', async () => {
-  const refusal = { status: 400, errorCode: 'ACTIVE_SESSION_EXISTS', message: 'Không thể đổi trạng thái khi máy đang có phiên chơi hoạt động!' };
   const page = await adminPage(async () => { throw refusal; });
   await page.toggle('AVAILABLE');
   assert.deepEqual(page.errors, [refusal.message]);

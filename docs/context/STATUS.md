@@ -10,7 +10,7 @@ Mục này thay phần "còn mở" của mục C1 cùng ngày bên dưới. [Nh�
 - **Một cách quy đổi.** 10.000đ = 60 phút, làm tròn nửa lên, dùng cho phiếu nạp và đăng ký. Trước đây đăng ký làm tròn xuống, nên 10.250đ chỉ được 61 phút, nay được 62.
 - **Test trên máy (đã xác minh, MySQL 8.0 thử).**
   - Backend 256/258 (thêm 21 ca), chỉ còn 2 ca đỏ cũ.
-  - Frontend 166/168 (thêm 12 ca), chỉ còn 2 ca đỏ cũ (refresh `503`, Clipboard). Lint 22 cảnh báo và 0 lỗi, build đạt.
+  - Frontend 168/170 (thêm 14 ca), chỉ còn 2 ca đỏ cũ (refresh `503`, Clipboard). Lint 22 cảnh báo và 0 lỗi, build đạt.
   - Kịch bản HTTP: 11 dòng PASS, thêm dòng về phiếu lệch phút.
 - **Trước khi cập nhật bản đang chạy.** Tìm phiếu đang chờ có số phút lệch bằng một câu SELECT chỉ đọc. Người dùng tự chạy, câu này không nằm trong repo.
 - **Còn mở.** `/api/orders/direct` từ chối QR và tắt `/api/sessions/login` mặc định (PR kế tiếp), C2, combo trong menu, refresh `503` cùng POS `401`, VietQR đơn món (kèm giá món tối thiểu), báo cáo món, lịch sử máy, Clipboard, `SCHEMA_SKELETON.md`.
