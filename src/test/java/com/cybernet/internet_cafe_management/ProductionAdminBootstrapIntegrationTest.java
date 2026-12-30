@@ -9,6 +9,7 @@ import com.cybernet.internet_cafe_management.service.AuthService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.core.env.Environment;
 import org.springframework.test.context.ActiveProfiles;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -25,6 +26,7 @@ class ProductionAdminBootstrapIntegrationTest {
     @Autowired private AccountRepository accounts;
     @Autowired private AuthService auth;
     @Autowired private AccountService accountService;
+    @Autowired private Environment environment;
 
     @Test
     void firstStartupRevokesDemoCredentialsAndCreatesConfiguredAdmin() {
@@ -49,6 +51,11 @@ class ProductionAdminBootstrapIntegrationTest {
 
         assertThrows(IllegalArgumentException.class, () -> accountService.updateAccount(admin.getId(), demote, true));
         assertEquals(Account.Role.ADMIN, accounts.findById(admin.getId()).orElseThrow().getRole());
+    }
+
+    @Test
+    void machineLoginIsOffInProduction() {
+        assertEquals("false", environment.getProperty("app.machine-login.enabled"));
     }
 
     private LoginRequest request(String phone, String password) {

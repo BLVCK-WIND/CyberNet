@@ -2,14 +2,17 @@ package com.cybernet.internet_cafe_management;
 
 import com.cybernet.internet_cafe_management.entity.Account;
 import com.cybernet.internet_cafe_management.entity.Computer;
+import com.cybernet.internet_cafe_management.entity.Item;
 import com.cybernet.internet_cafe_management.repository.AccountRepository;
 import com.cybernet.internet_cafe_management.repository.ComputerRepository;
+import com.cybernet.internet_cafe_management.repository.ItemRepository;
 import com.cybernet.internet_cafe_management.security.JwtService;
 import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
@@ -40,6 +43,7 @@ class PlaytimeCreditIntegrationTest {
     @Autowired private JwtService jwt;
     @Autowired private AccountRepository accounts;
     @Autowired private ComputerRepository computers;
+    @Autowired private ItemRepository items;
     @Autowired private JdbcTemplate jdbc;
 
     private MockMvc mvc;
@@ -101,6 +105,68 @@ class PlaytimeCreditIntegrationTest {
         assertEquals(minutesBefore + 60, storedMinutes());
         assertEquals(expiryBefore.plusMinutes(30), storedExpiry(sessionId),
                 "60 standard minutes buy 30 minutes at the session's 20,000/hour tariff");
+    }
+
+    // Nobody has seen a transfer arrive when a direct order is created, so it can only be paid in cash.
+    @Test
+    void aDirectOrderByTransferIsRefusedAndCreditsNothing() throws Exception {
+        long sessionId = startSession(10_000);
+        int minutesBefore = storedMinutes();
+        LocalDateTime expiryBefore = storedExpiry(sessionId);
+        int auditsBefore = directOrderAudits();
+
+        MvcResult result = createDirectOrder(sessionId, "\"paymentMethod\":\"QR\",");
+
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertAll("POST /api/orders/direct by QR returned " + body,
+                () -> assertEquals(400, result.getResponse().getStatus(), "HTTP status"),
+                () -> assertEquals(0, storedOrders(sessionId), "orders"),
+                () -> assertEquals(minutesBefore, storedMinutes(), "accounts.remaining_minutes"),
+                () -> assertEquals(expiryBefore, storedExpiry(sessionId), "sessions.expires_at"),
+                () -> assertEquals(auditsBefore, directOrderAudits(), "CREATE_DIRECT_ORDER audits"));
+        assertEquals("VALIDATION_ERROR", JsonPath.read(body, "$.errorCode"));
+        assertEquals("Đơn trực tiếp chỉ nhận tiền mặt. Khách chuyển khoản thì tạo đơn QR và chờ xác nhận tiền về.",
+                JsonPath.read(body, "$.message"));
+    }
+
+    @ParameterizedTest(name = "body has [{0}]")
+    @ValueSource(strings = {"\"paymentMethod\":\"CASH\",", "\"paymentMethod\":null,", ""})
+    void aDirectOrderInCashOrWithoutAMethodIsCreditedAtOnce(String paymentMethod) throws Exception {
+        long sessionId = startSession(10_000);
+        int minutesBefore = storedMinutes();
+        LocalDateTime expiryBefore = storedExpiry(sessionId);
+
+        MvcResult result = createDirectOrder(sessionId, paymentMethod);
+
+        String body = result.getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertEquals(201, result.getResponse().getStatus(), body);
+        assertEquals("CONFIRMED", JsonPath.read(body, "$.status"));
+        assertEquals("CASH", JsonPath.read(body, "$.paymentMethod"));
+        assertEquals(minutesBefore + 60, storedMinutes());
+        assertEquals(expiryBefore.plusMinutes(60), storedExpiry(sessionId));
+    }
+
+    private MvcResult createDirectOrder(long sessionId, String paymentMethod) throws Exception {
+        Item hour = new Item();
+        hour.setName("Goi 1 gio " + UUID.randomUUID());
+        hour.setPrice(BigDecimal.valueOf(10_000));
+        hour.setType(Item.Type.PLAYTIME);
+        hour.setAvailable(true);
+        hour = items.saveAndFlush(hour);
+        return mvc.perform(post("/api/orders/direct").header(HttpHeaders.AUTHORIZATION, staffToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"sessionId":%d,%s"items":[{"itemId":%d,"quantity":1}]}
+                                """.formatted(sessionId, paymentMethod, hour.getId())))
+                .andReturn();
+    }
+
+    private int storedOrders(long sessionId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM orders WHERE session_id = ?", Integer.class, sessionId);
+    }
+
+    private int directOrderAudits() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM audit_logs WHERE action = 'CREATE_DIRECT_ORDER'", Integer.class);
     }
 
     // Read the columns directly so the assertions never compare against an entity held in memory.
