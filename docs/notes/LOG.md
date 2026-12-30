@@ -1,8 +1,59 @@
 # 📒 Nhật ký học tập & phát triển — Dự án CyberNet
 
+### 30/12/2026 — Giá máy và phiếu nạp
+
+Nhánh `fix/v1-computer-price-and-purchase-minutes`, tách từ `main` = `88daa4d` (sau PR #14). Commit trên máy, **chưa push**.
+
+| Commit | Nội dung |
+|---|---|
+| `c4d833d` | `test`: tái hiện lỗi ở backend, frontend và 2 script HTTP. |
+| `842ffe9` | `fix`: quyền và nhật ký đổi giá máy, `PATCH /api/computers/{id}/status`, kiểm số phút của phiếu nạp, một hàm quy đổi `PlaytimeMinutes.forAmount`. |
+| `5e21f2f` | `fix`: nút bảo trì chỉ gửi trạng thái, một hàm quy đổi `standardMinutesFor`. |
+| commit docs | `docs`: api-contract (cả 2 bản), PLAN, fe-api-coverage, api-test.http, STATUS, LOG. |
+
+- **Vấn đề.**
+  - STAFF đổi được giá máy qua `PUT /api/computers/{id}` và tạo được máy với giá tùy ý. Không có nhật ký. Giá máy quyết định số phút khách chơi được.
+  - Phiếu nạp nhận mọi cặp số phút và số tiền. 600 phút với giá 1.000đ vẫn tạo được.
+  - Nút bảo trì gửi lại cả giá đang hiện trên màn hình, nên có thể ghi đè giá vừa đổi ở nơi khác.
+- **Quyết định của người dùng.**
+  - Chỉ ADMIN tạo máy và đổi giá. STAFF vẫn đưa máy vào và ra bảo trì.
+  - Phiếu lệch thì từ chối, không tự sửa. Chỉ kiểm phiếu mới, không kiểm lúc xác nhận.
+  - Đăng ký đổi từ làm tròn xuống sang làm tròn nửa lên, giống phiếu nạp.
+- **Vì sao nhân trước, chia sau.** Trong JavaScript `(10250 / 10000) * 60` ra 61,49999999999999 và làm tròn thành 61. `10250 * 60 / 10000` ra đúng 61,5, tức 62 phút như backend. Nếu giữ công thức cũ, backend sẽ từ chối những phiếu do chính màn hình tính ra.
+- **Khóa.** Endpoint trạng thái khóa dòng máy rồi mới kiểm phiên. Lúc mở máy cũng khóa dòng này, nên không thể đưa vào bảo trì một máy vừa được mở.
+- **Không có migration.**
+
+**Đã xác minh (có lệnh và kết quả)**
+
+- **Test mới trên code cũ.** Backend 4 class: 37 ca, 18 đỏ (16 ca mới và 2 ca cũ). Frontend: 168 ca, 12 đỏ (10 ca mới và 2 ca cũ). Hai ca "hiện đúng thông báo của server" xanh ngay, nên hai màn bán giờ không phải sửa phần này.
+- **Sau khi sửa.**
+  - `mvnw -B clean verify`: 258 ca, 256 đạt. Chỉ còn `topSellingReportUsesOneRowPerItemAfterCatalogRename` và `transferredSessionRemainsInBothMachinesHistory`. Chia 2 tiến trình và giới hạn heap, khác CI.
+  - Frontend: 168 ca, 166 đạt, chỉ còn 2 ca cũ (refresh `503`, Clipboard). Lint 22 cảnh báo và 0 lỗi, build đạt.
+  - HTTP: jar mới trên `127.0.0.1:18080` với DB thử. E2E assertion PASS, kịch bản in 11 dòng PASS. Chạy bằng Windows PowerShell 5.1, `test_admin_reports_e2e.ps1` qua shim như lần trước.
+- **Làm hỏng khóa để thử test.** Đổi `findByIdWithLock` thành `findById` trong endpoint trạng thái, không commit: `aStatusChangeWaitsForASessionThatIsBeingOpened` đỏ (`200` thay vì `400`). Trả mã về thì xanh.
+- **Một lượt `verify` bị bỏ.** Lượt đầu ra 3 ca đỏ, ca thứ ba chính là ca khóa ở trên. File nguồn trả về có giờ sửa cũ hơn file class của bản đã làm hỏng, nên Maven báo "Nothing to compile" và chạy bản hỏng. `javap` xác nhận điều này. Sau khi thử kiểu này phải chạy `clean`.
+
+**Test có sẵn bị sửa**
+
+- `BillingEdgeCasesIntegrationTest`: phiếu mẫu 20.000đ đổi từ 60 thành 120 phút, vì cặp cũ nay bị từ chối. Phần kiểm tra không đổi.
+- `DynamicZoneServiceTest`: thêm mock `AuditLogService` vào constructor.
+- `cashierAmountInput.test.mjs`: API đăng ký giả làm tròn nửa lên, theo quy tắc mới của backend.
+- `CustomerRegistrationWithDepositIntegrationTest`: hàm phụ nhận thêm phương thức thanh toán, để dùng cho ca 10.250đ.
+- `test_admin_computers_e2e.ps1`, `test_admin_accounts_e2e.ps1`: thêm các bước cho quy tắc mới.
+
+**Chưa xác minh**
+
+- CI chưa chạy vì nhánh chưa push.
+- Claude chưa thử trên trình duyệt thật.
+- Chưa biết DB thật có phiếu đang chờ nào bị lệch phút không.
+
+**Giới hạn biết trước, chưa làm**
+
+- `ComputerDetailDrawer` vẫn báo "Cập nhật trạng thái máy thất bại!" khi server từ chối, không hiện lý do.
+
 ### 30/12/2026 — C1: bỏ API gia hạn phiên không qua phiếu
 
-Nhánh `fix/v1-c1-remove-session-extend`, tách từ `main` = `fdc4827` (sau PR #13). Commit trên máy, **chưa push**.
+Nhánh `fix/v1-c1-remove-session-extend`, tách từ `main` = `fdc4827` (sau PR #13). Commit trên máy, **chưa push**. _(Chú thích 30/12, sau khi merge: đã merge ở PR #14, merge commit `88daa4d`.)_
 
 | Commit | Nội dung |
 |---|---|
@@ -24,12 +75,12 @@ Nhánh `fix/v1-c1-remove-session-extend`, tách từ `main` = `fdc4827` (sau PR 
 
 **Chưa xác minh**
 
-- CI chưa chạy vì nhánh chưa push.
+- CI chưa chạy vì nhánh chưa push. _(Chú thích 30/12, sau khi merge: đã merge ở PR #14, merge commit `88daa4d`.)_
 - Không biết endpoint này đã từng được dùng trên DB thật hay chưa, vì nó không để lại phiếu hay audit.
 
 ### 27/12/2026 — S4: nạp QR lúc đăng ký chờ thu ngân xác nhận tiền về
 
-Nhánh `fix/v1-s4-register-qr-pending`, tách từ `main` = `37c0c63` (sau PR #12). Commit trên máy, **chưa push**.
+Nhánh `fix/v1-s4-register-qr-pending`, tách từ `main` = `37c0c63` (sau PR #12). Commit trên máy, **chưa push**. _(Chú thích 30/12: đã merge ở PR #13, merge commit `fdc4827`.)_
 
 | Commit | Nội dung |
 |---|---|
@@ -84,7 +135,7 @@ Nhánh `fix/v1-s4-register-qr-pending`, tách từ `main` = `37c0c63` (sau PR #1
 
 **Chưa xác minh**
 
-- CI chưa chạy vì nhánh chưa push.
+- CI chưa chạy vì nhánh chưa push. _(Chú thích 30/12: đã merge ở PR #13, merge commit `fdc4827`.)_
 - Chưa đọc log của run 51614556545, vì cần token. Số ca đỏ trên CI của `37c0c63` là suy ra: cây file giống `5f3cf37`.
 - Chưa thử trên trình duyệt thật. Bước QR và bộ lọc mới được kiểm bằng test render component.
 - Chưa chạy câu SELECT trên `tiemnet_db` thật (người dùng tự chạy).

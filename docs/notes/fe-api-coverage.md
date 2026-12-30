@@ -325,17 +325,18 @@
 
 #### MS-3.4 — Manage Computers (CRUD Máy Trạm)
 - **Endpoints thực tế & Phân quyền:**
-  1. `POST /api/computers` — Quyền: `STAFF`, `ADMIN`
+  1. `POST /api/computers` — Quyền: `ADMIN`
   2. `GET /api/computers?status=&zone=&keyword=&page=&size=` — Quyền: `STAFF`, `ADMIN`
   3. `GET /api/computers/{id}` — Quyền: `STAFF`, `ADMIN`
-  4. `PUT /api/computers/{id}` — Quyền: `STAFF`, `ADMIN` (Cập nhật máy / Chuyển Maintenance)
-  5. `DELETE /api/computers/{id}` — Quyền: `ADMIN`
+  4. `PUT /api/computers/{id}` — Quyền: `ADMIN` (Cập nhật máy, đổi giá có ghi nhật ký)
+  5. `PATCH /api/computers/{id}/status` — Quyền: `STAFF`, `ADMIN` (Chuyển Maintenance / trả về sẵn sàng)
+  6. `DELETE /api/computers/{id}` — Quyền: `ADMIN`
 - **Trạng thái:** **ĐÃ TEST ĐÚNG**
 - **So sánh Dữ liệu Cần vs Response Thực tế:**
   - *Xem, Tìm kiếm & Xóa:* Backend có đầy đủ API phân trang, tìm theo mã máy/IP, lọc theo trạng thái và xóa máy trạm (`DELETE /api/computers/{id}`).
   - *Cập nhật máy (Edit modal) & Toggle Maintenance trực tiếp:*
     - Backend đã bổ sung endpoint `PUT /api/computers/{id}` nhận `UpdateComputerRequest` (`code`, `pricePerHour`, `zone`, `status`, `ipAddress`).
-    - Hỗ trợ đổi trạng thái sang `MAINTENANCE` hoặc trả về `AVAILABLE` (chặn nếu máy đang `IN_USE`).
+    - Nút bảo trì gọi `PATCH /api/computers/{id}/status`, chỉ gửi `status`: sang `MAINTENANCE` hoặc trả về `AVAILABLE` (chặn nếu máy đang có phiên chơi).
     - Bắn STOMP WebSocket `/topic/computers` tự động cập nhật ngay lập tức trên UI.
   - *Đánh giá:* **ĐỦ 100% dữ liệu**, hoàn chỉnh CRUD máy trạm.
 - **Tham chiếu `api-test.http`:**
