@@ -257,7 +257,7 @@
   1. `POST /api/time-purchases` — Quyền: `STAFF`, `ADMIN`
   2. `PATCH /api/time-purchases/{id}/confirm` — Quyền: `STAFF`, `ADMIN`
   3. `PATCH /api/time-purchases/{id}/cancel` — Quyền: `STAFF`, `ADMIN`
-  4. Hoặc: `POST /api/orders/direct` — Quyền: `STAFF`, `ADMIN`
+  4. Hoặc: `POST /api/orders/direct` — Quyền: `STAFF`, `ADMIN`. Chỉ nhận tiền mặt, gửi `QR` nhận `400`. Chưa màn hình nào dùng.
 - **Trạng thái:** **ĐÃ TEST ĐÚNG (Có điểm cần lưu ý về tính tiền)**
 - **So sánh Dữ liệu Cần vs Response Thực tế:**
   - *Cách tính tiền:*
@@ -272,6 +272,7 @@
       }
       ```
     - **Quy tắc Frontend:** Frontend đọc danh sách giá từ `GET /api/items/type/PLAYTIME` để gợi ý các gói (1h, 2h, 3h) hoặc tự nhân: `amount = (minutes / 60) * hourlyRate` trước khi gửi lên Backend.
+    - **Mức tối thiểu:** 15 phút (2.500đ). Hai màn bán giờ dùng chung `MIN_SALE_MINUTES` và câu báo lỗi trong `vndAmount.ts`. Server từ chối phiếu mới dưới mức này với cùng câu đó.
   - *Xác nhận thu tiền:* Gọi `PATCH /api/time-purchases/{id}/confirm`, số phút mua được cộng lập tức vào tài khoản khách.
   - *Đánh giá:* **ĐỦ dữ liệu để triển khai**.
 - **Tham chiếu `api-test.http`:**
