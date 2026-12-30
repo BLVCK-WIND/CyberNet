@@ -1,8 +1,27 @@
-# Tiến độ hiện tại — 30/12/2026
+# Tiến độ hiện tại — 30/12/2026, giá máy và phiếu nạp
+
+Mục này thay phần "còn mở" của mục C1 cùng ngày bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
+
+- **Nhánh (đã xác minh qua git).** `main` = `origin/main` = `88daa4d` (PR #14, C1 đã merge). PR này nằm trên nhánh `fix/v1-computer-price-and-purchase-minutes`: `c4d833d` test đỏ, `842ffe9` sửa backend, `5e21f2f` sửa frontend, kèm commit docs này.
+- **Giá máy chỉ ADMIN đổi được.**
+  - Thêm máy và cập nhật máy (`POST`, `PUT /api/computers`) chỉ còn cho ADMIN. Mỗi lần đổi giá có một dòng nhật ký: ai, máy nào, giá cũ, giá mới.
+  - STAFF vẫn đưa máy vào và ra bảo trì, qua `PATCH /api/computers/{id}/status`. Endpoint này không nhận giá.
+- **Số phút trên phiếu nạp phải khớp số tiền.** Phiếu mới bị lệch nhận `400` và không được lưu. Phiếu đang chờ từ trước vẫn xác nhận được như cũ.
+- **Một cách quy đổi.** 10.000đ = 60 phút, làm tròn nửa lên, dùng cho phiếu nạp và đăng ký. Trước đây đăng ký làm tròn xuống, nên 10.250đ chỉ được 61 phút, nay được 62.
+- **Test trên máy (đã xác minh, MySQL 8.0 thử).**
+  - Backend 256/258 (thêm 21 ca), chỉ còn 2 ca đỏ cũ.
+  - Frontend 168/170 (thêm 14 ca), chỉ còn 2 ca đỏ cũ (refresh `503`, Clipboard). Lint 22 cảnh báo và 0 lỗi, build đạt.
+  - Kịch bản HTTP: 11 dòng PASS, thêm dòng về phiếu lệch phút.
+- **Trước khi cập nhật bản đang chạy.** Tìm phiếu đang chờ có số phút lệch bằng một câu SELECT chỉ đọc. Người dùng tự chạy, câu này không nằm trong repo.
+- **Còn mở.** `/api/orders/direct` từ chối QR và tắt `/api/sessions/login` mặc định (PR kế tiếp), C2, combo trong menu, refresh `503` cùng POS `401`, VietQR đơn món (kèm giá món tối thiểu), báo cáo món, lịch sử máy, Clipboard, `SCHEMA_SKELETON.md`.
+
+---
+
+# Tiến độ — 30/12/2026, C1
 
 Mục này thay phần "còn mở" của bản 27/12/2026 bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
 
-- **Nhánh (đã xác minh qua git).** `main` = `origin/main` = `fdc4827` (PR #13, S4 đã merge). C1 nằm trên nhánh `fix/v1-c1-remove-session-extend`: `4a48e31` test đỏ, `aae682a` bản sửa, kèm commit docs này.
+- **Nhánh (đã xác minh qua git).** `main` = `origin/main` = `fdc4827` (PR #13, S4 đã merge). C1 nằm trên nhánh `fix/v1-c1-remove-session-extend`: `4a48e31` test đỏ, `aae682a` bản sửa, kèm commit docs này. _(Chú thích 30/12, sau khi merge: đã merge ở PR #14, merge commit `88daa4d`.)_
 - **C1: bỏ API cộng giờ không qua phiếu.**
   - `PATCH /api/sessions/{id}/extend` đã bị xóa, gọi vào nhận `404`. Trước đó STAFF và ADMIN cộng được số phút tùy ý, không có phiếu, doanh thu hay audit.
   - Giờ chơi chỉ được cộng qua phiếu nạp hoặc đơn hàng đã xác nhận. Không có chức năng nhân viên tặng giờ.
@@ -19,7 +38,7 @@ Mục này thay phần "còn mở" của bản 27/12/2026 bên dưới. [Nhật 
 
 Mục này thay phần "còn mở" của bản 23/12/2026 bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
 
-- **Nhánh (đã xác minh qua git).** `main` = `origin/main` = `37c0c63` (PR #12 đã merge). S4 nằm trên nhánh `fix/v1-s4-register-qr-pending`: `0af1b65` test đỏ, `967159d` bản sửa, kèm commit docs này.
+- **Nhánh (đã xác minh qua git).** `main` = `origin/main` = `37c0c63` (PR #12 đã merge). S4 nằm trên nhánh `fix/v1-s4-register-qr-pending`: `0af1b65` test đỏ, `967159d` bản sửa, kèm commit docs này. _(Chú thích 30/12: đã merge ở PR #13, merge commit `fdc4827`.)_
 - **S4: đăng ký kèm nạp QR chờ thu ngân xác nhận tiền về.**
   - Tài khoản được tạo ngay với 0 phút, phiếu nạp đầu ở `PENDING_PAYMENT`.
   - Thu ngân xác nhận tiền về bằng luồng xác nhận phiếu nạp có sẵn. Lúc đó mới cộng giờ và ghi doanh thu QR.

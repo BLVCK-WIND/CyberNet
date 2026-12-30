@@ -15,7 +15,8 @@ class DynamicZoneServiceTest {
     private final ComputerRepository computers = mock(ComputerRepository.class);
     private final ZoneRepository zones = mock(ZoneRepository.class);
     private final ComputerService service = new ComputerService(computers, zones,
-            mock(SessionRepository.class), mock(OrderRepository.class), mock(RealtimeNotificationService.class));
+            mock(SessionRepository.class), mock(OrderRepository.class), mock(RealtimeNotificationService.class),
+            mock(AuditLogService.class));
 
     @Test void customCodesAreNormalizedAndValidatedWithoutChangingTariffs() {
         Zone zone = Zone.builder().code("VAL").active(true).defaultPricePerHour(BigDecimal.valueOf(20000)).build();

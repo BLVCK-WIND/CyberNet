@@ -12,7 +12,7 @@ import lombok.NoArgsConstructor;
 import java.math.BigDecimal;
 
 /**
- * Request DTO: Cập nhật thông tin máy trạm (Admin / Staff).
+ * Request DTO: Cập nhật thông tin máy trạm (chỉ Admin). Nhân viên đổi trạng thái qua UpdateComputerStatusRequest.
  */
 @Data
 @Builder

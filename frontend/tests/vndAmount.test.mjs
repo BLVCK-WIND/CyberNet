@@ -9,7 +9,7 @@ const { outputText } = ts.transpileModule(source, {
 });
 const {
   parseVnd, parseWholeNumber, formatWholeNumber, vndFromServer, vndAmountError, minutesError,
-  VND_FORMAT_MESSAGE, WHOLE_VND_MESSAGE,
+  VND_FORMAT_MESSAGE, WHOLE_VND_MESSAGE, standardMinutesFor,
 } = await import('data:text/javascript,' + encodeURIComponent(outputText));
 
 const accepted = [
@@ -127,4 +127,26 @@ test('minutesError keeps the minute limits as messages', () => {
   assert.equal(minutesError(15, 15), null);
   assert.equal(minutesError(1, 1), null);
   assert.match(minutesError(0, 1), /tối thiểu là 1\b/);
+});
+
+test('an amount buys 60 minutes per 10.000đ, rounded half up like the server', () => {
+  // [amount, minutes]. The .5 ties are where (amount / 10000) * 60 falls just below the half and loses a minute.
+  for (const [amount, minutes] of [
+    [10000, 60], [50000, 300], [1333, 8], [1000, 6], [83, 0], [84, 1],
+    [10250, 62], [42250, 254], [80750, 485], [83250, 500],
+  ]) {
+    assert.equal(standardMinutesFor(amount), minutes, `${amount}đ`);
+  }
+  // Exact integer arithmetic for every amount up to 1.000.000đ: amount * 60 / 10000 = 3 * amount / 500.
+  for (let amount = 1; amount <= 1_000_000; amount++) {
+    const exact = Math.floor((3 * amount + 250) / 500);
+    if (standardMinutesFor(amount) !== exact) assert.fail(`${amount}đ gives ${standardMinutesFor(amount)}, not ${exact}`);
+  }
+});
+
+test('the amount the POS fills in for typed minutes always buys those minutes', () => {
+  for (let minutes = 1; minutes <= 60_000; minutes++) {
+    const amount = Math.round((minutes / 60) * 10000);
+    if (standardMinutesFor(amount) !== minutes) assert.fail(`${minutes} minutes cost ${amount}đ but would be refused`);
+  }
 });

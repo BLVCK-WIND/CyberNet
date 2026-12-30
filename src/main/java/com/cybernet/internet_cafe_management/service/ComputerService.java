@@ -6,6 +6,7 @@ import java.util.List;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -15,6 +16,8 @@ import com.cybernet.internet_cafe_management.dto.response.ComputerResponse;
 import com.cybernet.internet_cafe_management.dto.response.PageResponse;
 import com.cybernet.internet_cafe_management.entity.Computer;
 import com.cybernet.internet_cafe_management.entity.Session;
+import com.cybernet.internet_cafe_management.exception.DomainException;
+import com.cybernet.internet_cafe_management.exception.ErrorCode;
 import com.cybernet.internet_cafe_management.exception.ResourceNotFoundException;
 import com.cybernet.internet_cafe_management.repository.ComputerRepository;
 import com.cybernet.internet_cafe_management.repository.OrderRepository;
@@ -28,18 +31,21 @@ public class ComputerService {
     private final SessionRepository sessionRepository;
     private final OrderRepository orderRepository;
     private final RealtimeNotificationService realtimeNotificationService;
+    private final AuditLogService auditLogService;
 
     public ComputerService(
             ComputerRepository computerRepository,
             com.cybernet.internet_cafe_management.repository.ZoneRepository zoneRepository,
             SessionRepository sessionRepository,
             OrderRepository orderRepository,
-            RealtimeNotificationService realtimeNotificationService) {
+            RealtimeNotificationService realtimeNotificationService,
+            AuditLogService auditLogService) {
         this.computerRepository = computerRepository;
         this.zoneRepository = zoneRepository;
         this.sessionRepository = sessionRepository;
         this.orderRepository = orderRepository;
         this.realtimeNotificationService = realtimeNotificationService;
+        this.auditLogService = auditLogService;
     }
 
     // Tạo máy mới
@@ -151,15 +157,12 @@ public class ComputerService {
             computer.setIpAddress(cleanIp);
         }
 
-        if (request.getStatus() != null && request.getStatus() != computer.getStatus()) {
-            if (sessionRepository.existsByComputerIdAndStatus(computer.getId(), Session.Status.ACTIVE)) {
-                throw new IllegalStateException("Không thể đổi trạng thái khi máy đang có phiên chơi hoạt động!");
-            }
-            computer.setStatus(request.getStatus());
+        if (request.getStatus() != null) {
+            changeStatus(computer, request.getStatus());
         }
 
         if (request.getPricePerHour() != null) {
-            computer.setPricePerHour(request.getPricePerHour());
+            changePrice(computer, request.getPricePerHour());
         }
         if (request.getZone() != null) {
             computer.setZone(validateZone(request.getZone(), computer.getZone()));
@@ -169,6 +172,46 @@ public class ComputerService {
         realtimeNotificationService.broadcastComputerStatus(saved);
         return ComputerResponse.fromEntity(saved);
     }
+
+    // Đưa máy vào bảo trì, trả về sẵn sàng, hoặc giải phóng máy kẹt IN_USE mà không có phiên
+    @Transactional
+    public ComputerResponse updateStatus(Long id, Computer.Status status) {
+        if (status == Computer.Status.IN_USE) {
+            throw new DomainException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR,
+                    "Chỉ mở phiên chơi mới chuyển máy sang trạng thái đang sử dụng!");
+        }
+        // Khóa dòng máy trước khi kiểm phiên: lúc mở máy cũng khóa dòng này, nên hai bên không ghi đè nhau.
+        Computer computer = computerRepository.findByIdWithLock(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy máy có id:" + id));
+        changeStatus(computer, status);
+
+        Computer saved = computerRepository.save(computer);
+        realtimeNotificationService.broadcastComputerStatus(saved);
+        return ComputerResponse.fromEntity(saved);
+    }
+
+    // Dòng máy phải được khóa trước khi gọi.
+    private void changeStatus(Computer computer, Computer.Status status) {
+        if (status == computer.getStatus()) return;
+        if (sessionRepository.existsByComputerIdAndStatus(computer.getId(), Session.Status.ACTIVE)) {
+            throw new IllegalStateException("Không thể đổi trạng thái khi máy đang có phiên chơi hoạt động!");
+        }
+        computer.setStatus(status);
+    }
+
+    // Đơn giá quyết định số phút chơi, nên mỗi lần đổi đều ghi vết. AuditLogService tự ghi người thực hiện.
+    private void changePrice(Computer computer, BigDecimal newPrice) {
+        BigDecimal oldPrice = computer.getPricePerHour();
+        if (oldPrice.compareTo(newPrice) == 0) return;
+        computer.setPricePerHour(newPrice);
+        auditLogService.log("UPDATE_COMPUTER_PRICE", "Computer", computer.getId(),
+                "Đổi giá máy " + computer.getCode() + " từ " + plain(oldPrice) + " thành " + plain(newPrice) + " đ/giờ");
+    }
+
+    private static String plain(BigDecimal price) {
+        return price.stripTrailingZeros().toPlainString();
+    }
+
     private String validateZone(String value, String existing) {
         if (value == null || value.isBlank()) throw new IllegalArgumentException("Zone code is required.");
         String code = value.trim().toUpperCase(java.util.Locale.ROOT);

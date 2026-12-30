@@ -67,6 +67,15 @@ export function isUsableNumber(value: FieldNumber | undefined): value is number 
   return typeof value === 'number' && Number.isFinite(value);
 }
 
+/**
+ * The only conversion from money to standard minutes: 10.000đ = 60 minutes, rounded half up. The server
+ * rounds the same way (PlaytimeMinutes.forAmount) and refuses a sale whose minutes differ. Multiply first:
+ * (10250 / 10000) * 60 is 61.49999999999999, which loses a minute.
+ */
+export function standardMinutesFor(amount: number): number {
+  return Math.round((amount * 60) / 10000);
+}
+
 interface AmountLimits {
   min: number;
   emptyMessage?: string;

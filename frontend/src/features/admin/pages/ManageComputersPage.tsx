@@ -30,6 +30,7 @@ import { zoneApi } from '@/api/zoneApi';
 import { ZoneBadge } from '@/components/common/ZoneBadge';
 import { VndAmountInput } from '@/components/common/VndAmountInput';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { getApiErrorMessage } from '@/utils/apiError';
 import { vndFormRule, vndFromServer } from '@/utils/vndAmount';
 import type { ComputerResponse, ComputerStatus, CreateComputerRequest, UpdateComputerRequest } from '@/types/computer';
 import type { ZoneResponse } from '@/types/zone';
@@ -133,6 +134,21 @@ export const ManageComputersPage: React.FC = () => {
     },
   });
 
+  // Nút bảo trì chỉ gửi trạng thái: gửi kèm giá đang hiện trên bảng có thể ghi đè giá vừa đổi ở nơi khác.
+  const statusMutation = useMutation({
+    mutationFn: ({ id, status }: { id: number; status: ComputerStatus }) =>
+      computerApi.updateComputerStatus(id, status),
+    onSuccess: (updatedComputer) => {
+      message.success(`Đã cập nhật máy trạm "${updatedComputer.code}" thành công!`);
+      queryClient.invalidateQueries({ queryKey: ['admin-computers-list'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-quick-computer-stats'] });
+      queryClient.invalidateQueries({ queryKey: ['admin-zones-list'] });
+    },
+    onError: (err: unknown) => {
+      message.error(getApiErrorMessage(err, 'Không thể đổi trạng thái máy trạm!'));
+    },
+  });
+
   const deleteMutation = useMutation({
     mutationFn: (id: number) => computerApi.deleteComputer(id),
     onSuccess: () => {
@@ -191,17 +207,7 @@ export const ManageComputersPage: React.FC = () => {
       content: `Bạn có chắc muốn ${actionText} cho máy ${comp.code}?`,
       okText: 'Xác nhận',
       cancelText: 'Hủy',
-      onOk: () =>
-        updateMutation.mutate({
-          id: comp.id,
-          data: {
-            code: comp.code,
-            ipAddress: comp.ipAddress,
-            zone: comp.zone,
-            pricePerHour: comp.pricePerHour,
-            status: nextStatus,
-          },
-        }),
+      onOk: () => statusMutation.mutate({ id: comp.id, status: nextStatus }),
     });
   };
 

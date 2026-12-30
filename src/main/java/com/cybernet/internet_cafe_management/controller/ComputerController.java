@@ -5,6 +5,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.cybernet.internet_cafe_management.dto.request.CreateComputerRequest;
 import com.cybernet.internet_cafe_management.dto.request.UpdateComputerRequest;
+import com.cybernet.internet_cafe_management.dto.request.UpdateComputerStatusRequest;
 import com.cybernet.internet_cafe_management.dto.response.ComputerResponse;
 import com.cybernet.internet_cafe_management.dto.response.PageResponse;
 import com.cybernet.internet_cafe_management.entity.Computer;
@@ -24,6 +25,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -41,9 +43,9 @@ public class ComputerController {
     }
 
     // Tạo mới máy tính
-    @Operation(summary = "Thêm máy trạm mới", description = "Thêm một máy trạm vào hệ thống. Yêu cầu quyền ADMIN hoặc STAFF.")
+    @Operation(summary = "Thêm máy trạm mới", description = "Thêm một máy trạm vào hệ thống. Yêu cầu quyền ADMIN.")
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ComputerResponse> createComputer(@Valid @RequestBody CreateComputerRequest request) {
         ComputerResponse response = computerService.createComputer(request);
         return new ResponseEntity<>(response, HttpStatus.CREATED);
@@ -74,14 +76,24 @@ public class ComputerController {
     }
 
     // update computer
-    @Operation(summary = "Cập nhật máy trạm", description = "Cập nhật thông tin thông số, giá hoặc trạng thái máy trạm (bảo trì). Yêu cầu quyền ADMIN hoặc STAFF.")
+    @Operation(summary = "Cập nhật máy trạm", description = "Cập nhật thông số, giá hoặc trạng thái máy trạm. Đổi giá được ghi vào nhật ký kiểm toán. Yêu cầu quyền ADMIN.")
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
+    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ComputerResponse> updateComputer(
             @PathVariable Long id,
             @Valid @RequestBody UpdateComputerRequest request) {
         ComputerResponse response = computerService.updateComputer(id, request);
         return ResponseEntity.ok(response);
+    }
+
+    // update status only
+    @Operation(summary = "Đổi trạng thái máy trạm", description = "Đưa máy vào bảo trì (MAINTENANCE) hoặc trả về sẵn sàng (AVAILABLE), không đổi giá và thông số. Bị từ chối khi máy đang có phiên chơi. Yêu cầu quyền ADMIN hoặc STAFF.")
+    @PatchMapping("/{id}/status")
+    @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
+    public ResponseEntity<ComputerResponse> updateComputerStatus(
+            @PathVariable Long id,
+            @Valid @RequestBody UpdateComputerStatusRequest request) {
+        return ResponseEntity.ok(computerService.updateStatus(id, request.status()));
     }
 
     // delete computer

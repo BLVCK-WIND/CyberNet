@@ -65,3 +65,16 @@ $kept = Invoke-E2ERequest GET "/api/accounts/$($abandoned.account.id)" -Headers 
 Assert-E2E ($kept.remainingMinutes -eq 0 -and $kept.role -ceq 'CUSTOMER') 'Cancelling the QR deposit changed or removed the new account.'
 Invoke-E2ERequest PATCH "/api/time-purchases/$($abandoned.initialPurchase.id)/confirm" -Status 400 -ErrorCode MALFORMED_REQUEST -Headers $staff
 Write-Host 'PASS: QR registration deposit waits for the cashier; confirm credits once, cancel keeps the account.'
+
+# The minutes of a sale must match its amount: 10,000 VND = 60 minutes, rounded half up.
+$buyer = $abandoned.account.id
+foreach ($sale in @{ minutes = 600; amount = 1000 }, @{ minutes = 61; amount = 10250 }) {
+    $sale.accountId = $buyer; $sale.paymentMethod = 'CASH'
+    Invoke-E2ERequest POST '/api/time-purchases' -Status 400 -ErrorCode VALIDATION_ERROR -Headers $staff -Body $sale
+}
+$ledger = Invoke-E2ERequest GET "/api/time-purchases/account/$buyer`?size=20" -Headers $staff
+Assert-E2E ($ledger.totalElements -eq 1) 'A refused sale was saved.'
+$sold = Invoke-E2ERequest POST '/api/time-purchases' -Status 201 -Headers $staff -Body @{ accountId = $buyer; minutes = 62; amount = 10250; paymentMethod = 'CASH' }
+Assert-E2E ($sold.minutes -eq 62) 'A sale with matching minutes was not saved as sent.'
+Invoke-E2ERequest PATCH "/api/time-purchases/$($sold.id)/cancel" -Headers $staff | Out-Null
+Write-Host 'PASS: a sale whose minutes do not match its amount is refused and not saved.'

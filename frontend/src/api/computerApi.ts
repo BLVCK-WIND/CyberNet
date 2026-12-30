@@ -3,6 +3,7 @@ import type {
   ComputerResponse,
   GetComputersParams,
   CreateComputerRequest,
+  ComputerStatus,
   UpdateComputerRequest,
 } from '@/types/computer';
 import type { PageResponse } from '@/types/item';
@@ -42,7 +43,7 @@ export const computerApi = {
   },
 
   /**
-   * Tạo máy trạm mới (ADMIN / STAFF)
+   * Tạo máy trạm mới (ADMIN)
    * Endpoint: POST /api/computers
    */
   createComputer(data: CreateComputerRequest): Promise<ComputerResponse> {
@@ -50,7 +51,7 @@ export const computerApi = {
   },
 
   /**
-   * Cập nhật máy trạm (đổi trạng thái, khu vực, giá)
+   * Cập nhật máy trạm (đổi trạng thái, khu vực, giá) (ADMIN)
    * Endpoint: PUT /api/computers/{id}
    */
   updateComputer(
@@ -58,6 +59,14 @@ export const computerApi = {
     data: UpdateComputerRequest | Partial<Omit<ComputerResponse, 'id'>>
   ): Promise<ComputerResponse> {
     return axiosClient.put(`/api/computers/${id}`, data);
+  },
+
+  /**
+   * Chỉ đổi trạng thái: bảo trì hoặc sẵn sàng. Không gửi giá, nên không ghi đè giá mới (ADMIN / STAFF)
+   * Endpoint: PATCH /api/computers/{id}/status
+   */
+  updateComputerStatus(id: number, status: ComputerStatus): Promise<ComputerResponse> {
+    return axiosClient.patch(`/api/computers/${id}/status`, { status });
   },
 
   /**

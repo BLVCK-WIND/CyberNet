@@ -13,6 +13,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -226,12 +228,34 @@ public class CustomerRegistrationWithDepositIntegrationTest {
                 .as("QR revenue after confirmation").isEqualByComparingTo(baseline.add(BigDecimal.valueOf(20000)));
     }
 
+    // Cùng số tiền phải ra cùng số phút như phiếu nạp giờ: 10.250đ = 61,5 phút, làm tròn thành 62.
+    @ParameterizedTest(name = "TC-REG-11: Đăng ký nạp 10.250đ bằng {0} được 62 phút")
+    @EnumSource(TimePurchase.PaymentMethod.class)
+    void testRegisterCustomer_RoundsMinutesHalfUp(TimePurchase.PaymentMethod method) throws Exception {
+        String phone = "09" + java.util.concurrent.ThreadLocalRandom.current().nextInt(10_000_000, 100_000_000);
+        JsonNode registration = register(phone, 10250, method);
+
+        assertThat(registration.at("/initialPurchase/minutes").asInt()).as("purchase minutes").isEqualTo(62);
+        if (method == TimePurchase.PaymentMethod.QR) {
+            assertThat(registration.at("/account/remainingMinutes").asInt()).as("minutes before payment").isZero();
+            mockMvc.perform(patch("/api/time-purchases/{id}/confirm", registration.at("/initialPurchase/id").asLong())
+                            .header("Authorization", "Bearer " + staffToken))
+                    .andExpect(status().isOk());
+        }
+        assertThat(accountRepository.findByPhone(phone).orElseThrow().getRemainingMinutes())
+                .as("credited minutes").isEqualTo(62);
+    }
+
     private JsonNode registerWithQr(String phone, long deposit) throws Exception {
+        return register(phone, deposit, TimePurchase.PaymentMethod.QR);
+    }
+
+    private JsonNode register(String phone, long deposit, TimePurchase.PaymentMethod method) throws Exception {
         RegisterCustomerWithDepositRequest request = RegisterCustomerWithDepositRequest.builder()
                 .phone(phone)
                 .name("Khách Nạp QR")
                 .initialDeposit(BigDecimal.valueOf(deposit))
-                .paymentMethod(TimePurchase.PaymentMethod.QR)
+                .paymentMethod(method)
                 .build();
         MvcResult result = mockMvc.perform(post("/api/accounts/register-with-deposit")
                         .header("Authorization", "Bearer " + staffToken)

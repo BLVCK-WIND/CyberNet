@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createContext, SourceTextModule, SyntheticModule } from 'node:vm';
 import React from 'react';
@@ -21,8 +22,8 @@ function transpile(path) {
   }).outputText;
 }
 
-async function load(path, mocks) {
-  const context = createContext({});
+async function load(path, mocks, globals = {}) {
+  const context = createContext(globals);
   const module = new SourceTextModule(transpile(path), { context });
   const available = { ...amountFields, ...mocks };
   await module.link(async (name) => {
@@ -145,7 +146,7 @@ function saleHooks(submissions) {
 
 const customer = { id: 8, name: 'Khách POS', phone: '0900000008', remainingMinutes: 0 };
 
-async function sellTimeForm() {
+async function sellTimeForm(overrides = {}) {
   const react = hooks();
   const { App, messages } = notices();
   const submissions = [];
@@ -164,6 +165,7 @@ async function sellTimeForm() {
     '@/components/common/ZoneBadge': { ZoneBadge: () => null },
     './RegisterCustomerModal': { RegisterCustomerModal: () => null },
     '../hooks/useTimePurchaseSale': saleHooks(submissions),
+    ...overrides,
   });
   const props = { open: true, initialAccountId: 8, targetComputer: null, onClose() {}, onSuccess() {} };
   const render = () => react.render(SellTimeModal, props);
@@ -176,7 +178,7 @@ async function sellTimeForm() {
   };
 }
 
-async function sellTimePage() {
+async function sellTimePage(overrides = {}) {
   const react = hooks();
   const { App, messages } = notices();
   const submissions = [];
@@ -217,6 +219,7 @@ async function sellTimePage() {
     '../components/RegisterCustomerModal': { RegisterCustomerModal: () => null },
     '../hooks/useTimePurchaseSale': saleHooks(submissions),
     '@/hooks/useDocumentTitle': { useDocumentTitle() {} },
+    ...overrides,
   });
   const render = () => react.render(SellTimePage, {});
   return {
@@ -258,7 +261,7 @@ async function registrationForm() {
         // Like the API: cash is credited at once, a QR deposit waits until a cashier sees the money arrive.
         async registerWithDeposit(request) {
           registrations.push(request);
-          const minutes = Math.floor((request.initialDeposit * 60) / 10000);
+          const minutes = Math.round((request.initialDeposit * 60) / 10000);
           const pending = request.paymentMethod === 'QR';
           return {
             account: { id: 9, name: request.name, phone: request.phone, remainingMinutes: pending ? 0 : minutes },
@@ -517,6 +520,62 @@ test('registration submits a whole custom deposit unchanged', async () => {
   assert.equal(form.registrations.length, 1);
   assert.equal(form.registrations[0].initialDeposit, 30000);
   assert.deepEqual(form.messages.warning, []);
+});
+
+// 10.250đ is exactly 61.5 minutes. The server rounds half up and refuses a sale that says 61.
+for (const [name, open] of [['POS sale', sellTimeForm], ['POS page', sellTimePage]]) {
+  test(`${name} converts 10.250đ to 62 minutes, as the server does`, async () => {
+    const form = await open();
+    form.amountInput().props.onChange(typedAmount('10.250'));
+    await form.submit();
+    assert.equal(form.submissions.length, 1);
+    assert.equal(form.submissions[0].amount, 10250);
+    assert.equal(form.submissions[0].minutes, 62);
+  });
+
+  test(`${name} shows the server's own message when it refuses the minutes`, async () => {
+    // The real sale hook and the real message reader, so nothing between the API client and the screen is assumed.
+    // axiosClient rejects with the server's ErrorResponse body, not with an Axios error.
+    const refusal = {
+      status: 400, errorCode: 'VALIDATION_ERROR', timestamp: '2026-12-30T10:00:00',
+      message: 'Số phút (61) không khớp số tiền 10250đ: 10.000đ = 60 phút, nên phải là 62 phút.',
+    };
+    const saved = new Map();
+    const window = Object.assign(new EventTarget(), {
+      sessionStorage: {
+        getItem: (key) => saved.get(key) ?? null,
+        setItem: (key, value) => saved.set(key, value),
+        removeItem: (key) => saved.delete(key),
+      },
+    });
+    const requests = [];
+    const hook = await load('../src/features/staff/hooks/useTimePurchaseSale.ts', {
+      react: { useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
+      '@/api/orderApi': { orderApi: {} },
+      '@/api/timePurchaseApi': {
+        timePurchaseApi: { async createTimePurchase(draft) { requests.push(draft); throw refusal; } },
+      },
+      '@/utils/accountQueries': { invalidateAccountQueries: async () => {} },
+    }, { window, crypto: webcrypto, Event });
+    const form = await open({
+      '../hooks/useTimePurchaseSale': hook,
+      '@/utils/apiError': await load('../src/utils/apiError.ts', {}),
+    });
+
+    await form.submit();
+
+    assert.equal(requests.length, 1);
+    assert.deepEqual(form.messages.error, [refusal.message]);
+    assert.deepEqual(form.messages.success, []);
+    assert.equal(saved.size, 0, 'A refused sale must not leave the cashier stuck on an unfinished one');
+  });
+}
+
+test('registration shows 62 minutes for a 10.250đ deposit, as the server credits', async () => {
+  const form = await registrationForm();
+  form.fill({ phone: '0912345671', name: 'Khách Nạp 10250', deposit: typedAmount('10.250') });
+  assert.match(form.text(), /\b62 phút/);
+  assert.doesNotMatch(form.text(), /\b61 phút/);
 });
 
 test('registration accepts 12.000đ: there is no multiple-of-5.000 rule', async () => {

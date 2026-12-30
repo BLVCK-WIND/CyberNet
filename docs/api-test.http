@@ -294,6 +294,17 @@ Authorization: Bearer {{AdminLogin.response.body.accessToken}}
 
 ###
 
+# @name StaffSetComputerMaintenance
+PATCH {{baseUrl}}/api/computers/{{AdminCreateComputer.response.body.id}}/status
+Content-Type: application/json
+Authorization: Bearer {{StaffLogin.response.body.accessToken}}
+
+{
+  "status": "MAINTENANCE"
+}
+
+###
+
 # @name AdminDeleteComputer
 DELETE {{baseUrl}}/api/computers/{{AdminCreateComputer.response.body.id}}
 Authorization: Bearer {{AdminLogin.response.body.accessToken}}
@@ -428,6 +439,36 @@ Authorization: Bearer malformed.or.expired.jwt.token
 # @name ErrCustomerAccessAdminResource
 GET {{baseUrl}}/api/reports/revenue/summary
 Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
+
+###
+
+# @name ErrStaffChangeComputerPrice
+# Mong đợi 403: chỉ ADMIN đổi giá máy
+PUT {{baseUrl}}/api/computers/1
+Content-Type: application/json
+Authorization: Bearer {{StaffLogin.response.body.accessToken}}
+
+{
+  "code": "PC-01",
+  "pricePerHour": 1000,
+  "zone": "STANDARD",
+  "ipAddress": "192.168.1.101"
+}
+
+###
+
+# @name ErrPurchaseMinutesMismatch
+# Mong đợi 400: 10.000đ là 60 phút, không phải 600
+POST {{baseUrl}}/api/time-purchases
+Content-Type: application/json
+Authorization: Bearer {{StaffLogin.response.body.accessToken}}
+
+{
+  "accountId": 1,
+  "minutes": 600,
+  "amount": 10000,
+  "paymentMethod": "CASH"
+}
 
 ###
 

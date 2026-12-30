@@ -22,6 +22,7 @@ import { sessionApi } from '@/api/sessionApi';
 import { computerApi } from '@/api/computerApi';
 import { GlassCard } from '@/components/ui/GlassCard';
 import { ZoneBadge } from '@/components/common/ZoneBadge';
+import { getApiErrorMessage } from '@/utils/apiError';
 import type { FloorMapComputerItem, ComputerStatus } from '@/types/computer';
 import type { SessionResponse } from '@/types/auth';
 
@@ -78,13 +79,7 @@ export const ComputerDetailDrawer: React.FC<ComputerDetailDrawerProps> = ({
   const handleToggleMaintenance = async (targetStatus: ComputerStatus) => {
     setUpdatingStatus(true);
     try {
-      await computerApi.updateComputer(computer.id, {
-        code: computer.code,
-        pricePerHour: computer.pricePerHour,
-        status: targetStatus,
-        ipAddress: computer.ipAddress,
-        zone: computer.zone,
-      });
+      await computerApi.updateComputerStatus(computer.id, targetStatus);
 
       message.success(
         targetStatus === 'MAINTENANCE'
@@ -95,8 +90,8 @@ export const ComputerDetailDrawer: React.FC<ComputerDetailDrawerProps> = ({
       if (onComputerUpdated) {
         onComputerUpdated();
       }
-    } catch {
-      message.error('Cập nhật trạng thái máy thất bại!');
+    } catch (error) {
+      message.error(getApiErrorMessage(error, 'Cập nhật trạng thái máy thất bại!'));
     } finally {
       setUpdatingStatus(false);
     }

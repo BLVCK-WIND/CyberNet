@@ -1,5 +1,5 @@
 import { invalidateAccountQueries } from '@/utils/accountQueries';
-import { isUsableNumber, vndAmountError, type FieldNumber } from '@/utils/vndAmount';
+import { isUsableNumber, standardMinutesFor, vndAmountError, type FieldNumber } from '@/utils/vndAmount';
 import { VndAmountInput } from '@/components/common/VndAmountInput';
 import React, { useState } from 'react';
 import { Modal, Input, Button, Checkbox, App, Tag, Radio, type ModalProps } from 'antd';
@@ -83,7 +83,7 @@ export const RegisterCustomerModal: React.FC<RegisterCustomerModalProps> = ({
     minMessage: 'Số tiền nạp lần đầu tối thiểu là 10.000 VNĐ!',
   });
   // Tính số phút chuẩn Standard cơ sở (10k = 60 phút)
-  const standardMinutes = isUsableNumber(currentDeposit) ? Math.floor((currentDeposit * 60) / 10000) : 0;
+  const standardMinutes = isUsableNumber(currentDeposit) ? standardMinutesFor(currentDeposit) : 0;
   const standardHours = (standardMinutes / 60).toFixed(1);
 
   // Mật khẩu dự kiến

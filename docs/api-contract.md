@@ -1165,6 +1165,7 @@ Trên POS, đóng cửa sổ VietQR vẫn cho phép tiếp tục cùng phiếu. 
 ```
 - **Mã lỗi có thể gặp:**
   - `400 VALIDATION_ERROR`: `minutes` hoặc `amount` $\le 0$, hoặc `amount` có phần lẻ (VNĐ không có đơn vị lẻ: `10000.00` hợp lệ, `10000.50` bị từ chối và không lưu phiếu). Áp dụng cho cả `CASH` và `QR`.
+  - `400 VALIDATION_ERROR`: `minutes` không khớp `amount`. 10.000đ = 60 phút, tức `minutes = amount × 60 / 10000`, làm tròn nửa lên (10.250đ là 62 phút). Message ghi số phút đúng. Backend không tự sửa và không lưu phiếu. Chỉ kiểm phiếu mới: gửi lại cùng `Idempotency-Key` vẫn trả phiếu cũ, và xác nhận (4.2) không kiểm lại.
   - `404 NOT_FOUND`: Khách không tồn tại.
 
 ---
@@ -1304,6 +1305,32 @@ Phản hồi xác nhận và chi tiết phiếu có thể trả thêm `appliedSe
   "last": false
 }
 ```
+
+---
+
+#### 5.2. Thêm và Cập Nhật Máy Trạm
+- **Sử dụng tại:** `MS-3.4` (Manage Computers).
+- **Quyền hạn:** `ADMIN`. `STAFF` nhận `403`.
+- **Request:** `POST /api/computers` và `PUT /api/computers/{id}`, body gồm `code`, `pricePerHour`, `zone`, `ipAddress`. `PUT` nhận thêm `status`.
+- `PUT` làm đổi `pricePerHour` thì ghi một dòng nhật ký `UPDATE_COMPUTER_PRICE`: ai đổi, máy nào, giá cũ, giá mới. Gửi lại đúng giá cũ thì không ghi.
+
+---
+
+#### 5.3. Đổi Trạng Thái Máy Trạm
+- **Sử dụng tại:** `MS-2.3` (nút Bảo trì, Khôi phục, Giải phóng máy), `MS-3.4` (nút bảo trì trên bảng).
+- **Quyền hạn:** `STAFF`, `ADMIN`
+- **Request:**
+  - Method: `PATCH`
+  - URL: `/api/computers/{id}/status`
+  - Body: `{ "status": "MAINTENANCE" }` hoặc `{ "status": "AVAILABLE" }`
+- Chỉ đổi trạng thái. Giá và thông số giữ nguyên, kể cả khi body có gửi kèm.
+- `AVAILABLE` cũng giải phóng máy bị kẹt `IN_USE` mà không còn phiên chơi.
+- Backend khóa dòng máy rồi mới kiểm tra phiên, nên không thể đưa vào bảo trì một máy vừa được mở.
+- **Response (200 OK):** thông tin máy, cùng dạng với một phần tử ở 5.1.
+- **Mã lỗi có thể gặp:**
+  - `400 VALIDATION_ERROR`: thiếu `status`, hoặc `status` là `IN_USE` (chỉ mở phiên chơi mới chuyển máy sang `IN_USE`).
+  - `400 ACTIVE_SESSION_EXISTS`: máy đang có phiên chơi.
+  - `404 NOT_FOUND`: máy không tồn tại.
 
 ---
 
@@ -1517,7 +1544,7 @@ Phản hồi xác nhận và chi tiết phiếu có thể trả thêm `appliedSe
       "paymentMethod": "QR"
     }
     ```
-  - `phone` 9–11 chữ số, `name` 2–100 ký tự. Bỏ trống `password` thì mật khẩu là 4 số cuối SĐT (trả về ở `initialPassword`). `initialDeposit` là số nguyên VNĐ, tối thiểu `10000`; 10.000đ = 60 phút chuẩn, làm tròn xuống.
+  - `phone` 9–11 chữ số, `name` 2–100 ký tự. Bỏ trống `password` thì mật khẩu là 4 số cuối SĐT (trả về ở `initialPassword`). `initialDeposit` là số nguyên VNĐ, tối thiểu `10000`; 10.000đ = 60 phút chuẩn, làm tròn nửa lên như phiếu nạp (10.250đ là 62 phút).
 - **Theo phương thức thu tiền:**
   - `CASH`: cộng giờ ngay. `initialPurchase` ở `CONFIRMED`, có `confirmedByStaffId` và `confirmedAt`.
   - `QR`: tài khoản được tạo ngay với `remainingMinutes = 0`. `initialPurchase` ở `PENDING_PAYMENT`, `confirmedByStaffId` và `confirmedAt` là `null`. Lấy mã qua `GET /api/time-purchases/{id}/vietqr` (nội dung `NAP GIO <id>`). Khi tiền về, thu ngân xác nhận bằng 4.2: lúc đó mới cộng giờ và ghi doanh thu QR. Khách bỏ ngang thì hủy bằng 4.3: tài khoản vẫn giữ, 0 phút.

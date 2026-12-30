@@ -366,7 +366,8 @@ Huỷ đơn: Order.status = CANCELLED (chỉ huỷ được khi PENDING)
 | Xác nhận thanh toán | ❌ | ✅ | ✅ |
 | Mở TK khách, quản lý phiên | ❌ | ✅ | ✅ |
 | Chuyển máy, huỷ đơn | ❌ | ✅ | ✅ |
-| CRUD Item/Computer/NV Account | ❌ | ❌ | ✅ |
+| Bảo trì máy (chỉ đổi trạng thái) | ❌ | ✅ | ✅ |
+| CRUD Item/Computer/NV Account, đổi giá máy | ❌ | ❌ | ✅ |
 | Báo cáo doanh thu | ❌ | ❌ | ✅ |
 
 ### Công nghệ:
