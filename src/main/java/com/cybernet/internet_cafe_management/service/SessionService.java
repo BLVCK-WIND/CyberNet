@@ -1,7 +1,6 @@
 package com.cybernet.internet_cafe_management.service;
 
 import com.cybernet.internet_cafe_management.dto.request.ComputerLoginRequest;
-import com.cybernet.internet_cafe_management.dto.request.ExtendSessionRequest;
 import com.cybernet.internet_cafe_management.dto.request.StartSessionRequest;
 import com.cybernet.internet_cafe_management.dto.request.TransferComputerRequest;
 import com.cybernet.internet_cafe_management.dto.response.PageResponse;
@@ -137,27 +136,6 @@ public class SessionService {
         auditLogService.log("END_SESSION", "Session", sessionId,
                 "Kết thúc phiên máy " + computer.getCode() + " cho khách " + account.getPhone() + ", số phút còn lại: " + account.getRemainingMinutes());
         return SessionResponse.fromEntity(updatedSession);
-    }
-
-    /**
-     * 3. GIA HẠN THÊM GIỜ CHƠI (extendSession)
-     * Dùng khi khách nạp thêm giờ trong lúc đang chơi game mà không làm gián đoạn phiên.
-     */
-    @Transactional
-    public SessionResponse extendSession(Long sessionId, ExtendSessionRequest request) {
-        if (request.getExtraMinutes() <= 0) {
-            throw new IllegalArgumentException("Số phút nạp thêm phải lớn hơn 0!");
-        }
-
-        Session session = lockSession(sessionId)
-                .orElseThrow(() -> new ResourceNotFoundException("Không tìm thấy phiên chơi với ID = " + sessionId));
-
-        if (session.getStatus() != Status.ACTIVE) {
-            throw badRequest(ErrorCode.SESSION_NOT_ACTIVE, "Không thể gia hạn cho phiên chơi đã kết thúc!");
-        }
-
-        applyPurchasedMinutes(session.getAccount(), session, request.getExtraMinutes());
-        return SessionResponse.fromEntity(session);
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
