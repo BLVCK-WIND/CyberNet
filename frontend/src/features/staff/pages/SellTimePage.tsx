@@ -31,7 +31,8 @@ import { orderApi } from '@/api/orderApi';
 import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/utils/apiError';
 import {
-  isUsableNumber, minutesError, standardMinutesFor, vndAmountError, VND_FORMAT_MESSAGE, type FieldNumber,
+  isUsableNumber, MIN_SALE_LIMITS, MIN_SALE_MINUTES, minutesError, standardMinutesFor, vndAmountError,
+  VND_FORMAT_MESSAGE, type FieldNumber,
 } from '@/utils/vndAmount';
 import { VndAmountInput, WholeNumberInput } from '@/components/common/VndAmountInput';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -151,9 +152,9 @@ export const SellTimePage: React.FC = () => {
     if (isUsableNumber(value)) setSelectedAmount(Math.round((value / 60) * basePricePerHour));
   };
 
-  // Giới hạn cũ của InputNumber (tối thiểu 1.000đ và 1 phút), nay báo lỗi thay vì tự nâng giá trị.
-  const amountError = vndAmountError(selectedAmount, { min: 1000 });
-  const minutesFieldError = minutesError(selectedMinutes, 1);
+  // Dưới mức tối thiểu thì báo lỗi, không tự nâng giá trị. Phiếu đang xử lý dở được gửi lại mà không kiểm ở đây.
+  const amountError = vndAmountError(selectedAmount, MIN_SALE_LIMITS);
+  const minutesFieldError = minutesError(selectedMinutes, MIN_SALE_MINUTES);
   const shownMinutes = isUsableNumber(selectedMinutes) ? selectedMinutes : 0;
 
   // Xử lý tạo và xác nhận nạp giờ

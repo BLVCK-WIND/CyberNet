@@ -72,7 +72,7 @@ public class OrderController {
      * Trả về HTTP 201 CREATED kèm thông tin đơn CONFIRMED và tự động kích hoạt nạp giờ nếu có PLAYTIME.
      * ID nhân viên thực hiện được trích xuất an toàn từ JWT (B1).
      */
-    @Operation(summary = "Tạo đơn và thu tiền trực tiếp tại quầy (UC-7)", description = "Nhân viên tạo đơn trực tiếp tại quầy, thu tiền mặt hoặc chuyển khoản và tự động CONFIRMED đơn, nạp giờ nếu có PLAYTIME.")
+    @Operation(summary = "Tạo đơn và thu tiền trực tiếp tại quầy (UC-7)", description = "Nhân viên tạo đơn trực tiếp tại quầy, chỉ thu tiền mặt, tự động CONFIRMED đơn và nạp giờ nếu có PLAYTIME. QR bị từ chối (400): khách chuyển khoản thì dùng POST /api/orders rồi xác nhận khi tiền về.")
     @PostMapping("/direct")
     @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
     public ResponseEntity<OrderResponse> createDirectOrder(

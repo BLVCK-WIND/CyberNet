@@ -109,6 +109,7 @@ try {
         '--env',"JWT_SECRET=$jwtSecret",'--env','BOOTSTRAP_ADMIN_PHONE=0000000003','--env',"BOOTSTRAP_ADMIN_PASSWORD=$bootstrapPassword",
         '--env','SPRING_FLYWAY_BASELINE_ON_MIGRATE=false','--env','SPRING_DATASOURCE_HIKARI_CONNECTIONTIMEOUT=1800',
         '--env','SPRING_DATASOURCE_HIKARI_VALIDATIONTIMEOUT=1000','--env','RATE_LIMITING_ENABLED=false',
+        '--env','MACHINE_LOGIN_ENABLED=true',
         '--env','VIETQR_BANK_ID=TESTBANK','--env','VIETQR_ACCOUNT_NO=STAGING001','--env','UPLOAD_DIRECTORY=/app/uploads',$Image)
     $application = Invoke-TestDocker @appArgs
     $baseUrl = "http://127.0.0.1:$(Get-LoopbackPort $application 8080)"

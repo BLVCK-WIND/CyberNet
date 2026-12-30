@@ -30,6 +30,10 @@ import java.util.UUID;
 @Service
 public class TimePurchaseService {
 
+    // What 15 standard minutes cost. Checked on the amount: 2,417 to 2,499 VND also round to 15 minutes.
+    // The sale screens use the same minimum and message (MIN_SALE_MINUTES in vndAmount.ts).
+    private static final BigDecimal MINIMUM_SALE = BigDecimal.valueOf(2_500);
+
     private final TimePurchaseRepository timePurchaseRepository;
     private final AccountRepository accountRepository;
     private final SessionService sessionService;
@@ -80,7 +84,9 @@ public class TimePurchaseService {
             }
         }
 
-        // Only a new sale is checked. A purchase saved before this rule can still be replayed, confirmed or cancelled.
+        // Only a new sale is checked. A purchase saved before these rules can still be replayed, confirmed or cancelled.
+        // The minimum comes first: correcting 7 minutes to 8 would only lead to a second refusal.
+        requireMinimumSale(request);
         requireMatchingMinutes(request);
 
         // Tìm tài khoản khách hàng được cộng giờ
@@ -107,6 +113,13 @@ public class TimePurchaseService {
         log.info("TimePurchase: Tạo yêu cầu nạp giờ [ID={}] cho tài khoản [{}], số phút: {}, số tiền: {} VND, phương thức: {}",
                 saved.getId(), customer.getPhone(), saved.getMinutes(), saved.getAmount(), saved.getPaymentMethod());
         return TimePurchaseResponse.fromEntity(saved);
+    }
+
+    private void requireMinimumSale(CreateTimePurchaseRequest request) {
+        if (request.getAmount().compareTo(MINIMUM_SALE) < 0) {
+            throw new DomainException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR,
+                    "Mua giờ tối thiểu là 15 phút (2.500đ).");
+        }
     }
 
     private void requireMatchingMinutes(CreateTimePurchaseRequest request) {

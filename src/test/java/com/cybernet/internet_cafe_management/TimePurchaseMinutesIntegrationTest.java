@@ -32,7 +32,10 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 
-/** 10,000 VND buys 60 standard minutes, rounded half up. A sale that says otherwise is refused, never corrected. */
+/**
+ * 10,000 VND buys 60 standard minutes, rounded half up, and a sale starts at 15 minutes (2,500 VND).
+ * A sale that says otherwise is refused, never corrected.
+ */
 @SpringBootTest(properties = "rate-limiting.enabled=false")
 class TimePurchaseMinutesIntegrationTest {
     @Autowired private WebApplicationContext context;
@@ -52,7 +55,7 @@ class TimePurchaseMinutesIntegrationTest {
     }
 
     @ParameterizedTest(name = "{0} minutes for {1} VND by {2}")
-    @CsvSource({"600,1000,CASH,6", "600,1000,QR,6", "61,10250,CASH,62", "7,1333,CASH,8"})
+    @CsvSource({"600,10000,CASH,60", "600,10000,QR,60", "61,10250,CASH,62", "19,3333,CASH,20"})
     void minutesThatDoNotMatchTheAmountAreRefusedAndNothingIsSaved(int minutes, int amount, String method, int expected)
             throws Exception {
         for (String key : new String[] {null, UUID.randomUUID().toString()}) {
@@ -63,12 +66,28 @@ class TimePurchaseMinutesIntegrationTest {
                     () -> assertEquals(List.of(), savedMinutes(), "saved purchases"));
             assertEquals("VALIDATION_ERROR", JsonPath.read(body(response), "$.errorCode"));
             String message = JsonPath.read(body(response), "$.message");
-            assertTrue(message.contains(expected + " phút"), message);
+            assertTrue(message.contains("phải là " + expected + " phút"), message);
+        }
+    }
+
+    // 2,417 to 2,499 VND also round to 15 minutes, so the amount is what has to reach the minimum.
+    // 7 minutes for 1,333 VND breaks both rules: "it must be 8 minutes" would only lead to a second refusal.
+    @ParameterizedTest(name = "{0} minutes for {1} VND by {2}")
+    @CsvSource({"14,2333,CASH", "14,2333,QR", "15,2417,CASH", "15,2499,QR", "7,1333,CASH"})
+    void aSaleBelowTheMinimumIsRefusedAndNothingIsSaved(int minutes, int amount, String method) throws Exception {
+        for (String key : new String[] {null, UUID.randomUUID().toString()}) {
+            var response = create(minutes, amount, method, key);
+
+            assertAll("POST returned " + body(response),
+                    () -> assertEquals(400, response.getStatus(), "HTTP status"),
+                    () -> assertEquals(List.of(), savedMinutes(), "saved purchases"));
+            assertEquals("VALIDATION_ERROR", JsonPath.read(body(response), "$.errorCode"));
+            assertEquals("Mua giờ tối thiểu là 15 phút (2.500đ).", JsonPath.read(body(response), "$.message"));
         }
     }
 
     @ParameterizedTest(name = "{0} minutes for {1} VND")
-    @CsvSource({"8,1333", "62,10250", "60,10000"})
+    @CsvSource({"15,2500", "20,3333", "62,10250", "60,10000"})
     void minutesRoundedHalfUpAreAccepted(int minutes, int amount) throws Exception {
         var response = create(minutes, amount, "CASH", UUID.randomUUID().toString());
 
@@ -89,29 +108,49 @@ class TimePurchaseMinutesIntegrationTest {
         assertEquals(List.of(62), savedMinutes());
     }
 
-    // Purchases saved before this rule: customers may already have paid for them.
-    @Test
-    void aPendingPurchaseSavedBeforeTheRuleIsStillReplayedAndConfirmed() throws Exception {
+    // Purchases saved before these rules: customers may already have paid for them.
+    @ParameterizedTest(name = "{0} minutes for {1} VND")
+    @CsvSource({"61,10250", "8,1333"})
+    void aPendingPurchaseSavedBeforeTheRulesIsStillReplayedAndConfirmed(int minutes, int amount) throws Exception {
         String key = UUID.randomUUID().toString();
+        TimePurchase old = savePending(minutes, amount, key);
+
+        var replay = create(minutes, amount, "QR", key);
+        assertEquals(201, replay.getStatus(), () -> "POST returned " + body(replay));
+        assertEquals(old.getId(), ((Number) JsonPath.read(body(replay), "$.id")).longValue());
+
+        var confirmed = settle(old, "confirm");
+        assertEquals(200, confirmed.getStatus(), () -> "PATCH returned " + body(confirmed));
+        assertEquals(minutes, accounts.findById(customer.getId()).orElseThrow().getRemainingMinutes());
+        assertEquals(List.of(minutes), savedMinutes());
+    }
+
+    @Test
+    void aPendingPurchaseBelowTheMinimumCanStillBeCancelled() throws Exception {
+        TimePurchase old = savePending(8, 1333, UUID.randomUUID().toString());
+
+        var cancelled = settle(old, "cancel");
+
+        assertEquals(200, cancelled.getStatus(), () -> "PATCH returned " + body(cancelled));
+        assertEquals("CANCELLED", JsonPath.read(body(cancelled), "$.status"));
+        assertEquals(0, accounts.findById(customer.getId()).orElseThrow().getRemainingMinutes());
+    }
+
+    private TimePurchase savePending(int minutes, int amount, String key) {
         TimePurchase old = new TimePurchase();
         old.setAccount(customer);
-        old.setMinutes(61);
-        old.setAmount(BigDecimal.valueOf(10250));
+        old.setMinutes(minutes);
+        old.setAmount(BigDecimal.valueOf(amount));
         old.setPaymentMethod(TimePurchase.PaymentMethod.QR);
         old.setStatus(TimePurchase.Status.PENDING_PAYMENT);
         old.setIdempotencyActorId(staff.getId());
         old.setIdempotencyKey(key);
-        old = purchases.saveAndFlush(old);
+        return purchases.saveAndFlush(old);
+    }
 
-        var replay = create(61, 10250, "QR", key);
-        assertEquals(201, replay.getStatus(), () -> "POST returned " + body(replay));
-        assertEquals(old.getId(), ((Number) JsonPath.read(body(replay), "$.id")).longValue());
-
-        var confirmed = mvc.perform(patch("/api/time-purchases/{id}/confirm", old.getId())
+    private MockHttpServletResponse settle(TimePurchase purchase, String action) throws Exception {
+        return mvc.perform(patch("/api/time-purchases/{id}/" + action, purchase.getId())
                 .header(HttpHeaders.AUTHORIZATION, staffToken())).andReturn().getResponse();
-        assertEquals(200, confirmed.getStatus(), () -> "PATCH returned " + body(confirmed));
-        assertEquals(61, accounts.findById(customer.getId()).orElseThrow().getRemainingMinutes());
-        assertEquals(List.of(61), savedMinutes());
     }
 
     private MockHttpServletResponse create(int minutes, int amount, String method, String key) throws Exception {

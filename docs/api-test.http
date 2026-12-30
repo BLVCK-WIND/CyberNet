@@ -47,6 +47,8 @@ Accept: application/json
 ### ------------------------------------------------------------------------------
 
 # @name CustomerLoginAtPC
+# Mặc định TẮT: trả 404 với mọi SĐT và mật khẩu. Muốn chạy bước này, khởi động backend với MACHINE_LOGIN_ENABLED=true.
+# Nếu không bật, nhân viên mở PC-01 cho khách này trước (POST /api/sessions/start). Các bước sau lấy ID phiên từ CustomerGetActiveSession.
 POST {{baseUrl}}/api/sessions/login
 Content-Type: application/json
 
@@ -83,7 +85,7 @@ Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
 Idempotency-Key: {{customerCheckoutKey}}
 
 {
-  "sessionId": {{CustomerLoginAtPC.response.body.id}},
+  "sessionId": {{CustomerGetActiveSession.response.body.id}},
   "paymentMethod": "CASH",
   "items": [
     {
@@ -107,7 +109,7 @@ Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
 Idempotency-Key: {{customerCheckoutKey}}
 
 {
-  "sessionId": {{CustomerLoginAtPC.response.body.id}},
+  "sessionId": {{CustomerGetActiveSession.response.body.id}},
   "paymentMethod": "CASH",
   "items": [
     { "itemId": 515, "quantity": 1 },
@@ -118,7 +120,7 @@ Idempotency-Key: {{customerCheckoutKey}}
 ###
 
 # @name CustomerGetSessionOrders
-GET {{baseUrl}}/api/orders/session/{{CustomerLoginAtPC.response.body.id}}
+GET {{baseUrl}}/api/orders/session/{{CustomerGetActiveSession.response.body.id}}
 Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
 
 ###
@@ -129,7 +131,7 @@ Content-Type: application/json
 Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
 
 {
-  "sessionId": {{CustomerLoginAtPC.response.body.id}},
+  "sessionId": {{CustomerGetActiveSession.response.body.id}},
   "paymentMethod": "QR",
   "items": [{ "itemId": 515, "quantity": 1 }]
 }
@@ -472,6 +474,35 @@ Authorization: Bearer {{StaffLogin.response.body.accessToken}}
 
 ###
 
+# @name ErrPurchaseBelowMinimum
+# Mong đợi 400: mua giờ tối thiểu là 15 phút (2.500đ)
+POST {{baseUrl}}/api/time-purchases
+Content-Type: application/json
+Authorization: Bearer {{StaffLogin.response.body.accessToken}}
+
+{
+  "accountId": 1,
+  "minutes": 14,
+  "amount": 2333,
+  "paymentMethod": "CASH"
+}
+
+###
+
+# @name ErrDirectOrderByQr
+# Mong đợi 400: đơn trực tiếp chỉ nhận tiền mặt
+POST {{baseUrl}}/api/orders/direct
+Content-Type: application/json
+Authorization: Bearer {{StaffLogin.response.body.accessToken}}
+
+{
+  "sessionId": {{StaffStartSession.response.body.id}},
+  "paymentMethod": "QR",
+  "items": [{ "itemId": 516, "quantity": 1 }]
+}
+
+###
+
 # @name ErrStaffDeleteComputer
 DELETE {{baseUrl}}/api/computers/1
 Authorization: Bearer {{StaffLogin.response.body.accessToken}}
@@ -546,7 +577,7 @@ Origin: http://192.168.1.100:5173
 
 # @name ErrIdorCustomerAccessOtherSessionOrders
 # Kỳ vọng: 403 FORBIDDEN - Khách hàng B cố xem lịch sử đơn của phiên khách hàng A
-GET {{baseUrl}}/api/orders/session/{{CustomerLoginAtPC.response.body.id}}
+GET {{baseUrl}}/api/orders/session/{{CustomerGetActiveSession.response.body.id}}
 Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
 
 ###
@@ -604,7 +635,7 @@ Content-Type: application/json
 Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
 
 {
-  "sessionId": {{CustomerLoginAtPC.response.body.id}},
+  "sessionId": {{CustomerGetActiveSession.response.body.id}},
   "paymentMethod": "CASH",
   "items": [
     {
@@ -628,7 +659,7 @@ Authorization: Bearer {{StaffLogin.response.body.accessToken}}
 
 # @name ErrTransferComputerMissingTarget
 # Kỳ vọng: 400 BAD_REQUEST + MALFORMED_REQUEST ("Vui lòng cung cấp toComputerId hoặc toComputerCode của máy đích!")
-PATCH {{baseUrl}}/api/sessions/{{CustomerLoginAtPC.response.body.id}}/transfer
+PATCH {{baseUrl}}/api/sessions/{{CustomerGetActiveSession.response.body.id}}/transfer
 Content-Type: application/json
 Authorization: Bearer {{StaffLogin.response.body.accessToken}}
 
@@ -646,7 +677,7 @@ Content-Type: application/json
 Authorization: Bearer {{CustomerMobileSessionLogin.response.body.accessToken}}
 
 {
-  "sessionId": {{CustomerLoginAtPC.response.body.id}},
+  "sessionId": {{CustomerGetActiveSession.response.body.id}},
   "paymentMethod": "CASH",
   "items": [
     {

@@ -1,8 +1,61 @@
 # 📒 Nhật ký học tập & phát triển — Dự án CyberNet
 
+### 30/12/2026 — Đơn trực tiếp, máy trạm và mức mua giờ tối thiểu
+
+Nhánh `fix/v1-direct-cash-machine-login-min-sale`, tách từ `main` = `25bd07e` (sau PR #15). Commit trên máy, **chưa push**.
+
+| Commit | Nội dung |
+|---|---|
+| `0ba02ea` | `test`: tái hiện lỗi ở backend, frontend và 2 script HTTP. Class mới `MachineLoginDisabledIntegrationTest`. |
+| `04cb1a0` | `fix`: đơn trực tiếp từ chối QR, cấu hình `app.machine-login.enabled`, mức mua giờ tối thiểu. CI và `test_runtime_resilience.ps1` tự bật máy trạm. |
+| `8caa547` | `fix`: hai màn bán giờ dùng chung `MIN_SALE_MINUTES` và câu báo lỗi của server. |
+| commit docs | `docs`: api-contract (cả 2 bản), api-test.http, fe-api-coverage, hướng dẫn triển khai, STATUS, LOG. |
+
+- **Vấn đề.**
+  - `POST /api/orders/direct` với QR xác nhận đơn và cộng giờ ngay, khi chưa ai thấy tiền về.
+  - `POST /api/sessions/login` là API công khai mà không màn hình nào dùng. Ai biết SĐT và mật khẩu của khách đều mở được phiên từ xa.
+  - Phiếu nạp nhận từ 1 phút. Hai màn bán giờ có mức tối thiểu khác nhau (1 phút và 15 phút).
+- **Quyết định của người dùng.**
+  - Đơn trực tiếp chỉ nhận tiền mặt. Không gửi phương thức thì vẫn là tiền mặt.
+  - Máy trạm tắt bằng cấu hình, mặc định tắt ở mọi profile. Không xóa code.
+  - Mua giờ tối thiểu 15 phút, server là chốt chặn chính. Phiếu cũ dưới mức này vẫn xử lý được.
+- **Vì sao kiểm số tiền, không kiểm số phút.** 2.417đ đến 2.499đ cũng làm tròn thành 15 phút. Nếu chỉ kiểm "từ 15 phút", server vẫn bán 15 phút với giá 2.417đ.
+- **Vì sao trả `404` từ trong controller.** Nếu bỏ hẳn mapping, `POST /api/sessions/login` khớp đường dẫn của `GET /api/sessions/{id}` nên ra `405`. Nếu bỏ `permitAll`, người chưa đăng nhập nhận `401`, còn ai có token bất kỳ vẫn mở được phiên. *(Suy ra từ đọc code, chưa chạy thử hai cách này.)*
+- **Thứ tự kiểm trong phiếu nạp.** Gửi lại theo `Idempotency-Key`, rồi mức tối thiểu, rồi khớp số phút. Nếu kiểm khớp trước, 7 phút với giá 1.333đ sẽ được báo "phải là 8 phút", mà 8 phút cũng bị từ chối.
+- **Không có migration.**
+
+**Đã xác minh (có lệnh và kết quả)**
+
+- **Test mới trên code cũ.** Backend 6 class: 42 ca, 11 đỏ. `cashierAmountInput.test.mjs`: 33 ca, 6 đỏ. Hai script HTTP dừng đúng ở bước mới: server trả `201` thay vì `400`.
+- **Sau khi sửa.**
+  - `mvnw -B clean verify`: 275 ca, 273 đạt. Chỉ còn `topSellingReportUsesOneRowPerItemAfterCatalogRename` và `transferredSessionRemainsInBothMachinesHistory`. Chia 2 tiến trình và giới hạn heap, khác CI.
+  - Frontend: 177 ca, 175 đạt, chỉ còn 2 ca cũ (refresh `503`, Clipboard). Lint 22 cảnh báo và 0 lỗi, build đạt.
+  - HTTP, bật máy trạm như CI: E2E assertion PASS, kịch bản in 11 dòng PASS. Chạy bằng Windows PowerShell 5.1, `test_admin_reports_e2e.ps1` qua shim như lần trước.
+  - HTTP, không bật: mật khẩu đúng, mật khẩu sai và SĐT lạ, có và không có token STAFF, đều nhận `404`. Nhân viên vẫn mở máy được. Bật bằng biến `MACHINE_LOGIN_ENABLED=true` thì kịch bản đăng nhập khách chạy lại được.
+- **Làm hỏng code để thử test (không commit).** Đưa mức tối thiểu lên trước nhánh gửi lại: ca phiếu cũ 8 phút đỏ. Thêm mức tối thiểu vào `submitTimePurchaseSale`: 2 ca gửi lại phiếu dở đỏ. Trả mã về và build `clean` thì xanh.
+
+**Test có sẵn bị sửa**
+
+- `TimePurchaseMinutesIntegrationTest`: các ca lệch phút dưới 2.500đ đổi sang số tiền lớn hơn, để vẫn kiểm đúng lỗi lệch phút. Câu cần khớp siết thành "phải là N phút", vì thông báo luôn chứa sẵn "= 60 phút". Ca phiếu cũ chạy thêm với 8 phút và 1.333đ.
+- `Phase3SecurityIntegrationTest`: bật máy trạm cho TC-10.
+- `cashierAmountInput.test.mjs`: mức tối thiểu cũ (1.000đ, 1 phút) đổi thành 2.500đ và 15 phút.
+- `test_admin_accounts_e2e.ps1`: 600 phút với giá 1.000đ đổi thành 10.000đ, thêm phiếu 14 phút. `test_admin_items_e2e.ps1`: thêm bước đơn trực tiếp bằng QR.
+
+**Chưa xác minh**
+
+- CI chưa chạy vì nhánh chưa push.
+- Claude chưa thử trên trình duyệt thật.
+- `scripts/test_runtime_resilience.ps1` chỉ được kiểm cú pháp, chưa chạy.
+- Chưa biết DB thật có gói giờ nào dưới 15 phút không.
+
+**Giới hạn biết trước, chưa làm**
+
+- ADMIN vẫn tạo được gói giờ dưới 15 phút trong menu, bán qua đơn hàng. Để chốt cùng PR combo.
+- Nút duyệt nhanh và hủy nhanh trong lịch sử ở `SellTimePage` đọc `err.response.data`, nên luôn hiện câu lỗi chung. Cùng loại với lỗi ở `ManageComputersPage`.
+
 ### 30/12/2026 — Giá máy và phiếu nạp
 
-Nhánh `fix/v1-computer-price-and-purchase-minutes`, tách từ `main` = `88daa4d` (sau PR #14). Commit trên máy, **chưa push**.
+Nhánh `fix/v1-computer-price-and-purchase-minutes`, tách từ `main` = `88daa4d` (sau PR #14). Commit trên máy, **chưa push**. _(Chú thích 30/12, sau khi merge: đã merge ở PR #15, merge commit `25bd07e`.)_
 
 | Commit | Nội dung |
 |---|---|
@@ -44,8 +97,8 @@ Nhánh `fix/v1-computer-price-and-purchase-minutes`, tách từ `main` = `88daa4
 
 **Chưa xác minh**
 
-- CI chưa chạy vì nhánh chưa push.
-- Claude chưa thử trên trình duyệt thật.
+- CI chưa chạy vì nhánh chưa push. _(Chú thích 30/12, sau khi merge: CI của `1196394` đã đọc log cả 2 lượt. `backend-http`, `frontend-lint`, `frontend-build` xanh. `backend-test` 256/258, `frontend-test` 168/170, đỏ đúng 4 ca cũ.)_
+- Claude chưa thử trên trình duyệt thật. _(Chú thích 30/12, sau khi merge: người dùng đã thử tay, đạt.)_
 - Chưa biết DB thật có phiếu đang chờ nào bị lệch phút không.
 
 **Giới hạn biết trước, chưa làm**

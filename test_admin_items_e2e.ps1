@@ -28,6 +28,10 @@ try {
         sessionId = $session.id; paymentMethod = 'CASH'; items = @(@{ itemId = $item.id; quantity = 2 })
     }
     Assert-E2E ($order.status -eq 'CONFIRMED' -and $order.totalAmount -eq 90000) 'Direct order did not record the expected payment.'
+    # Nobody has seen a transfer arrive yet, so a direct order is cash only.
+    Invoke-E2ERequest POST '/api/orders/direct' -Status 400 -ErrorCode VALIDATION_ERROR -Headers $headers -Body @{
+        sessionId = $session.id; paymentMethod = 'QR'; items = @(@{ itemId = $item.id; quantity = 1 })
+    }
 } finally {
     Stop-E2ESession $headers $session
 }
@@ -38,4 +42,4 @@ $unsold = Invoke-E2ERequest POST '/api/items' -Status 201 -Headers $headers -Bod
 }
 Invoke-E2ERequest DELETE "/api/items/$($unsold.id)" -Status 204 -Headers $headers
 Invoke-E2ERequest GET "/api/items/$($unsold.id)" -Status 404 -ErrorCode NOT_FOUND -Headers $headers
-Write-Host 'PASS: item CRUD, duplicate name, counter sale and sold-item protection.'
+Write-Host 'PASS: item CRUD, duplicate name, cash-only counter sale and sold-item protection.'

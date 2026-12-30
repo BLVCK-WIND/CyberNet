@@ -8,6 +8,7 @@
 - Trước khi build frontend, đặt `VITE_API_BASE_URL` thành URL HTTPS của backend mà thiết bị tại quán truy cập được. Nếu frontend và backend khác origin, đặt `CORS_ALLOWED_ORIGINS` thành danh sách origin HTTPS của frontend, gồm giao thức, hostname và cổng nếu có. URL `localhost` chỉ dùng khi trình duyệt và backend đang ở cùng thiết bị.
 - Lần khởi động khi chưa có quản trị viên sử dụng được, đặt `BOOTSTRAP_ADMIN_PHONE` và `BOOTSTRAP_ADMIN_PASSWORD`. Mật khẩu dài 12–72 byte UTF-8. Dùng số mới hoặc số quản trị viên mẫu đã bị vô hiệu hóa. Kiểm tra đăng nhập rồi bỏ hai biến bootstrap khỏi cấu hình triển khai.
 - Khởi động với profile `prod` sẽ vô hiệu hóa mật khẩu ADMIN/STAFF mặc định đã biết và thu hồi token của các tài khoản đó. Có thể cấp mật khẩu mới cho nhân viên qua quản trị. Tài khoản lịch sử được giữ để các giao dịch cũ vẫn có người xác nhận.
+- `MACHINE_LOGIN_ENABLED` bật API cho khách tự đăng nhập tại máy trạm (`POST /api/sessions/login`). Giữ `false` cho đến khi quán dùng phần mềm máy trạm: API này công khai, ai biết SĐT và mật khẩu của khách đều mở được phiên từ xa. Khi tắt, API trả `404`.
 
 ## VietQR
 

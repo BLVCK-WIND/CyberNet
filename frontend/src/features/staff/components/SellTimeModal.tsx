@@ -19,8 +19,8 @@ import dayjs from 'dayjs';
 import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/utils/apiError';
 import {
-  isUsableNumber, isWholeVnd, minutesError, standardMinutesFor, vndAmountError, VND_FORMAT_MESSAGE,
-  WHOLE_VND_MESSAGE, type FieldNumber,
+  isUsableNumber, isWholeVnd, MIN_SALE_LIMITS, MIN_SALE_MINUTES, minutesError, standardMinutesFor, vndAmountError,
+  VND_FORMAT_MESSAGE, WHOLE_VND_MESSAGE, type FieldNumber,
 } from '@/utils/vndAmount';
 import { VndAmountInput, WholeNumberInput } from '@/components/common/VndAmountInput';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -126,9 +126,9 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
     if (isUsableNumber(value)) setSelectedAmount(Math.round((value / 60) * BASE_TARIFF));
   };
 
-  // Giới hạn cũ của InputNumber (tối thiểu 1.000đ và 15 phút), nay báo lỗi thay vì tự nâng giá trị.
-  const amountError = vndAmountError(selectedAmount, { min: 1000 });
-  const minutesFieldError = minutesError(selectedMinutes, 15);
+  // Dưới mức tối thiểu thì báo lỗi, không tự nâng giá trị. Phiếu đang xử lý dở được gửi lại mà không kiểm ở đây.
+  const amountError = vndAmountError(selectedAmount, MIN_SALE_LIMITS);
+  const minutesFieldError = minutesError(selectedMinutes, MIN_SALE_MINUTES);
 
   // Bước 1: Tạo phiếu & Xử lý thanh toán
   const handleCreatePurchase = async () => {

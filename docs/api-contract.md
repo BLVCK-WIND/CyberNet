@@ -419,8 +419,9 @@ sequenceDiagram
 ---
 
 #### 2.2. Khách Tự Đăng Nhập Mở Máy Tại Máy Trạm (Client App)
-- **Sử dụng tại:** Máy trạm desktop client.
+- **Sử dụng tại:** Máy trạm desktop client (chưa có). Chưa màn hình nào gọi API này.
 - **Quyền hạn:** `Public (permitAll)`
+- **Mặc định TẮT ở mọi profile.** Khi tắt, mọi SĐT và mật khẩu đều nhận cùng một `404 NOT_FOUND` "Đăng nhập tại máy trạm đang tắt.". Server không đọc tài khoản, không kiểm mật khẩu và không mở phiên. Bật bằng biến môi trường `MACHINE_LOGIN_ENABLED=true` (`app.machine-login.enabled`). Phần còn lại của mục này mô tả API khi đã bật.
 - **Request:**
   - Method: `POST`
   - URL: `/api/sessions/login`
@@ -454,7 +455,8 @@ sequenceDiagram
 }
 ```
 - **Mã lỗi có thể gặp:**
-  - `401 UNAUTHORIZED`: Sai mật khẩu tài khoản.
+  - `404 NOT_FOUND`: API đang tắt (mặc định), hoặc khi đã bật: không có SĐT hay mã máy này.
+  - `400 INVALID_CREDENTIALS`: Sai mật khẩu tài khoản.
   - `400 COMPUTER_NOT_AVAILABLE`: Máy đang có người chơi hoặc đang bảo trì.
   - `400 INSUFFICIENT_TIME`: Số dư tài khoản không đủ để mở máy.
   - `400 ACTIVE_SESSION_EXISTS`: Tài khoản này đang chơi tại một máy khác.
@@ -915,6 +917,7 @@ sequenceDiagram
 #### 3.4. Bán Hàng Trực Tiếp Tại Quầy POS (Direct Order)
 - **Sử dụng tại:** `MS-2.9` (Sell Time & Direct POS).
 - **Quyền hạn:** `STAFF`, `ADMIN`
+- **Chỉ nhận tiền mặt.** Đơn được `CONFIRMED` và cộng giờ ngay, nên chưa ai kịp thấy tiền chuyển khoản về. Không gửi `paymentMethod` hoặc gửi `null` thì tính là `CASH`. Khách chuyển khoản thì tạo đơn QR bằng `POST /api/orders`, báo đã chuyển (`/notify-transferred`), rồi nhân viên xác nhận khi thấy tiền về (`/confirm`).
 - **Request:**
   - Method: `POST`
   - URL: `/api/orders/direct`
@@ -960,6 +963,8 @@ sequenceDiagram
   ]
 }
 ```
+- **Mã lỗi có thể gặp:**
+  - `400 VALIDATION_ERROR`: `paymentMethod` là `QR`: "Đơn trực tiếp chỉ nhận tiền mặt. Khách chuyển khoản thì tạo đơn QR và chờ xác nhận tiền về.". Không có đơn nào được lưu.
 
 ---
 
@@ -1166,6 +1171,7 @@ Trên POS, đóng cửa sổ VietQR vẫn cho phép tiếp tục cùng phiếu. 
 - **Mã lỗi có thể gặp:**
   - `400 VALIDATION_ERROR`: `minutes` hoặc `amount` $\le 0$, hoặc `amount` có phần lẻ (VNĐ không có đơn vị lẻ: `10000.00` hợp lệ, `10000.50` bị từ chối và không lưu phiếu). Áp dụng cho cả `CASH` và `QR`.
   - `400 VALIDATION_ERROR`: `minutes` không khớp `amount`. 10.000đ = 60 phút, tức `minutes = amount × 60 / 10000`, làm tròn nửa lên (10.250đ là 62 phút). Message ghi số phút đúng. Backend không tự sửa và không lưu phiếu. Chỉ kiểm phiếu mới: gửi lại cùng `Idempotency-Key` vẫn trả phiếu cũ, và xác nhận (4.2) không kiểm lại.
+  - `400 VALIDATION_ERROR`: `amount` dưới 2.500đ, tức dưới 15 phút: "Mua giờ tối thiểu là 15 phút (2.500đ).". Kiểm theo số tiền, vì 2.417đ đến 2.499đ cũng làm tròn thành 15 phút. Kiểm trước quy tắc khớp số phút ở trên, và cũng chỉ áp dụng cho phiếu mới: phiếu cũ dưới 15 phút vẫn gửi lại, xác nhận và hủy được.
   - `404 NOT_FOUND`: Khách không tồn tại.
 
 ---

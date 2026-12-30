@@ -1,8 +1,25 @@
-# Tiến độ hiện tại — 30/12/2026, giá máy và phiếu nạp
+# Tiến độ hiện tại — 30/12/2026, đơn trực tiếp, máy trạm và mức mua giờ tối thiểu
+
+Mục này thay phần "còn mở" của mục giá máy và phiếu nạp cùng ngày bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
+
+- **Nhánh (đã xác minh qua git).** `main` = `origin/main` = `25bd07e` (PR #15 đã merge). PR này nằm trên nhánh `fix/v1-direct-cash-machine-login-min-sale`: `0ba02ea` test đỏ, `04cb1a0` sửa backend, `8caa547` sửa frontend, kèm commit docs này.
+- **Đơn trực tiếp tại quầy chỉ nhận tiền mặt.** `POST /api/orders/direct` gửi `QR` nhận `400` và không lưu gì. Trước đó đơn QR được xác nhận và cộng giờ ngay, khi chưa ai thấy tiền về. Khách chuyển khoản đi theo luồng đơn QR chờ xác nhận có sẵn. Chưa màn hình nào dùng API này.
+- **API đăng nhập máy trạm mặc định tắt.** `POST /api/sessions/login` trả cùng một `404` cho mọi SĐT và mật khẩu, không đọc tài khoản, không mở phiên. Bật bằng `MACHINE_LOGIN_ENABLED=true` khi có phần mềm máy trạm. CI và kịch bản HTTP tự bật. Nhân viên mở máy tại quầy như cũ.
+- **Mua giờ tối thiểu 15 phút (2.500đ).** Server từ chối phiếu mới dưới mức này. Hai màn bán giờ dùng chung một mức và cùng câu báo lỗi. Phiếu đang chờ từ trước vẫn gửi lại, xác nhận và hủy được.
+- **Test trên máy (đã xác minh, MySQL 8.0.46 thử).**
+  - Backend 273/275 (thêm 17 ca), chỉ còn 2 ca đỏ cũ.
+  - Frontend 175/177 (thêm 7 ca), chỉ còn 2 ca đỏ cũ (refresh `503`, Clipboard). Lint 22 cảnh báo và 0 lỗi, build đạt.
+  - Kịch bản HTTP: 11 dòng PASS khi bật máy trạm. Chạy lại jar không bật: máy trạm trả `404`.
+- **Khi cập nhật bản đang chạy.** Không có migration. Không cần thêm biến môi trường: không đặt gì thì máy trạm tắt.
+- **Còn mở.** C2 kèm S3, combo trong menu (kèm gói giờ dưới 15 phút, hiện ADMIN vẫn tạo được), refresh `503` cùng POS `401`, VietQR đơn món (kèm giá món tối thiểu), báo cáo món, lịch sử máy, Clipboard, `SCHEMA_SKELETON.md`.
+
+---
+
+# Tiến độ — 30/12/2026, giá máy và phiếu nạp
 
 Mục này thay phần "còn mở" của mục C1 cùng ngày bên dưới. [Nhật ký chi tiết](../notes/LOG.md)
 
-- **Nhánh (đã xác minh qua git).** `main` = `origin/main` = `88daa4d` (PR #14, C1 đã merge). PR này nằm trên nhánh `fix/v1-computer-price-and-purchase-minutes`: `c4d833d` test đỏ, `842ffe9` sửa backend, `5e21f2f` sửa frontend, kèm commit docs này.
+- **Nhánh (đã xác minh qua git).** `main` = `origin/main` = `88daa4d` (PR #14, C1 đã merge). PR này nằm trên nhánh `fix/v1-computer-price-and-purchase-minutes`: `c4d833d` test đỏ, `842ffe9` sửa backend, `5e21f2f` sửa frontend, kèm commit docs này. _(Chú thích 30/12, sau khi merge: đã merge ở PR #15, merge commit `25bd07e`.)_
 - **Giá máy chỉ ADMIN đổi được.**
   - Thêm máy và cập nhật máy (`POST`, `PUT /api/computers`) chỉ còn cho ADMIN. Mỗi lần đổi giá có một dòng nhật ký: ai, máy nào, giá cũ, giá mới.
   - STAFF vẫn đưa máy vào và ra bảo trì, qua `PATCH /api/computers/{id}/status`. Endpoint này không nhận giá.

@@ -155,7 +155,7 @@ async function sellTimeForm(overrides = {}) {
     'react/jsx-runtime': jsxRuntime,
     antd: { Modal: 'test-modal', Button: 'test-button', Tag: 'span', App },
     'lucide-react': icons('ClockPlus Coins QrCode Banknote CheckCircle2 Printer User ShieldCheck Monitor UserPlus'),
-    '@tanstack/react-query': { useQueryClient: () => ({}) },
+    '@tanstack/react-query': { useQueryClient: () => ({ invalidateQueries: async () => {} }) },
     dayjs: { default: () => ({ format: () => '' }) },
     '@/components/common/CustomerSelect': { CustomerSelect: () => null },
     '@/hooks/useAccountDirectory': { useCustomerAccount: () => ({ data: customer }) },
@@ -195,7 +195,7 @@ async function sellTimePage(overrides = {}) {
         queries.push(options);
         return { data: undefined, isLoading: false, isFetching: false, refetch() {} };
       },
-      useQueryClient: () => ({}),
+      useQueryClient: () => ({ invalidateQueries: async () => {} }),
     },
     dayjs: { default: dayjs },
     'dayjs/plugin/relativeTime': { default: {} },
@@ -390,6 +390,8 @@ async function itemForm(item) {
 }
 
 const NOT_A_WHOLE_NUMBER = /số nguyên/;
+// Word for word the server's message, so the cashier reads the same reason from either side.
+const BELOW_MINIMUM = 'Mua giờ tối thiểu là 15 phút (2.500đ).';
 
 test('POS sale flags 10000.5, typed or reported as a number, and does not submit it', async () => {
   assert.ok(Number.isNaN(typedAmount('10000.5')), 'Typed 10000.5 must not be read as 10000.5 or 100005');
@@ -426,12 +428,12 @@ test('POS sale tells an empty amount apart from a wrong one and sends neither', 
   assert.doesNotMatch(form.messages.error.join('\n'), NOT_A_WHOLE_NUMBER);
 });
 
-test('POS sale keeps the 1.000đ minimum as a message instead of raising the amount', async () => {
+test('POS sale keeps the 2.500đ minimum as a message instead of raising the amount', async () => {
   const form = await sellTimeForm();
   form.amountInput().props.onChange(500);
   await form.submit();
   assert.deepEqual(form.submissions, [], '500đ must not be sent');
-  assert.match(form.messages.error.join('\n'), /tối thiểu là 1\.000đ/);
+  assert.deepEqual(form.messages.error, [BELOW_MINIMUM]);
   assert.equal(form.amountInput().props.value, 500, 'The amount must not be changed behind the cashier');
 });
 
@@ -445,20 +447,12 @@ test('POS sale keeps the 15-minute minimum as a message instead of raising the m
   assert.equal(form.amountInput().props.value, 1667, 'The amount follows the typed minutes, not a raised 15');
 });
 
-test('POS page keeps the 1.000đ minimum as a message', async () => {
+test('POS page keeps the 2.500đ minimum as a message', async () => {
   const page = await sellTimePage();
   page.amountInput().props.onChange(500);
   await page.submit();
   assert.deepEqual(page.submissions, []);
-  assert.match(page.messages.error.join('\n'), /tối thiểu là 1\.000đ/);
-});
-
-test('POS page keeps the 1-minute minimum as a message', async () => {
-  const page = await sellTimePage();
-  page.minutesInput().props.onChange(0);
-  await page.submit();
-  assert.deepEqual(page.submissions, []);
-  assert.match(page.messages.error.join('\n'), /tối thiểu là 1\b/);
+  assert.deepEqual(page.messages.error, [BELOW_MINIMUM]);
 });
 
 test('POS page tells empty and wrong amounts apart and sends neither', async () => {
@@ -522,6 +516,26 @@ test('registration submits a whole custom deposit unchanged', async () => {
   assert.deepEqual(form.messages.warning, []);
 });
 
+// The real sale hook over a fake browser tab and the given purchase API. An unfinished sale from an earlier try
+// can already be saved in the tab.
+async function realSaleHook(timePurchaseApi, unfinished) {
+  const saved = new Map(unfinished ? [['pos:time-purchase:4', JSON.stringify(unfinished)]] : []);
+  const window = Object.assign(new EventTarget(), {
+    sessionStorage: {
+      getItem: (key) => saved.get(key) ?? null,
+      setItem: (key, value) => saved.set(key, value),
+      removeItem: (key) => saved.delete(key),
+    },
+  });
+  const hook = await load('../src/features/staff/hooks/useTimePurchaseSale.ts', {
+    react: { useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
+    '@/api/orderApi': { orderApi: {} },
+    '@/api/timePurchaseApi': { timePurchaseApi },
+    '@/utils/accountQueries': { invalidateAccountQueries: async () => {} },
+  }, { window, crypto: webcrypto, Event });
+  return { hook, saved };
+}
+
 // 10.250đ is exactly 61.5 minutes. The server rounds half up and refuses a sale that says 61.
 for (const [name, open] of [['POS sale', sellTimeForm], ['POS page', sellTimePage]]) {
   test(`${name} converts 10.250đ to 62 minutes, as the server does`, async () => {
@@ -540,23 +554,10 @@ for (const [name, open] of [['POS sale', sellTimeForm], ['POS page', sellTimePag
       status: 400, errorCode: 'VALIDATION_ERROR', timestamp: '2026-12-30T10:00:00',
       message: 'Số phút (61) không khớp số tiền 10250đ: 10.000đ = 60 phút, nên phải là 62 phút.',
     };
-    const saved = new Map();
-    const window = Object.assign(new EventTarget(), {
-      sessionStorage: {
-        getItem: (key) => saved.get(key) ?? null,
-        setItem: (key, value) => saved.set(key, value),
-        removeItem: (key) => saved.delete(key),
-      },
-    });
     const requests = [];
-    const hook = await load('../src/features/staff/hooks/useTimePurchaseSale.ts', {
-      react: { useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot() },
-      '@/api/orderApi': { orderApi: {} },
-      '@/api/timePurchaseApi': {
-        timePurchaseApi: { async createTimePurchase(draft) { requests.push(draft); throw refusal; } },
-      },
-      '@/utils/accountQueries': { invalidateAccountQueries: async () => {} },
-    }, { window, crypto: webcrypto, Event });
+    const { hook, saved } = await realSaleHook({
+      async createTimePurchase(draft) { requests.push(draft); throw refusal; },
+    });
     const form = await open({
       '../hooks/useTimePurchaseSale': hook,
       '@/utils/apiError': await load('../src/utils/apiError.ts', {}),
@@ -568,6 +569,57 @@ for (const [name, open] of [['POS sale', sellTimeForm], ['POS page', sellTimePag
     assert.deepEqual(form.messages.error, [refusal.message]);
     assert.deepEqual(form.messages.success, []);
     assert.equal(saved.size, 0, 'A refused sale must not leave the cashier stuck on an unfinished one');
+  });
+
+  test(`${name} refuses 14 minutes and gives the minimum in minutes and in money`, async () => {
+    const form = await open();
+    form.minutesInput().props.onChange(14);
+    await form.submit();
+    assert.deepEqual(form.submissions, [], '14 minutes must not be sent');
+    assert.deepEqual(form.messages.error, [BELOW_MINIMUM]);
+    assert.equal(form.minutesInput().props.error, 'Số phút tối thiểu là 15.');
+    assert.equal(form.minutesInput().props.value, 14, 'The minutes must not be raised behind the cashier');
+    assert.equal(form.amountInput().props.value, 2333);
+  });
+
+  test(`${name} refuses 2.417đ, although it rounds to 15 minutes`, async () => {
+    const form = await open();
+    form.amountInput().props.onChange(typedAmount('2.417'));
+    assert.equal(form.minutesInput().props.value, 15);
+    await form.submit();
+    assert.deepEqual(form.submissions, [], '2.417đ must not be sent');
+    assert.deepEqual(form.messages.error, [BELOW_MINIMUM]);
+    assert.equal(form.amountInput().props.error, BELOW_MINIMUM);
+  });
+
+  test(`${name} sells exactly 15 minutes for 2.500đ`, async () => {
+    const form = await open();
+    form.minutesInput().props.onChange(15);
+    await form.submit();
+    assert.deepEqual(form.messages.error, []);
+    assert.equal(form.submissions.length, 1);
+    assert.equal(form.submissions[0].minutes, 15);
+    assert.equal(form.submissions[0].amount, 2500);
+  });
+
+  test(`${name} still finishes a sale below the minimum that was started before the rule`, async () => {
+    const key = '3f0c2f5e-6f0b-4c55-9d35-0f6a3f0d8a11';
+    const draft = { accountId: 8, minutes: 8, amount: 1333, paymentMethod: 'CASH' };
+    const purchase = { ...draft, id: 21, status: 'PENDING_PAYMENT', accountName: 'Khách POS', createdAt: '' };
+    const requests = [];
+    const confirmations = [];
+    const { hook, saved } = await realSaleHook({
+      async createTimePurchase(sent, sentKey) { requests.push({ ...sent, key: sentKey }); return purchase; },
+      async confirmTimePurchase(id) { confirmations.push(id); return { ...purchase, status: 'CONFIRMED' }; },
+    }, { key, draft });
+    const form = await open({ '../hooks/useTimePurchaseSale': hook });
+
+    await form.submit();
+
+    assert.deepEqual(form.messages.error, []);
+    assert.deepEqual(requests, [{ ...draft, key }], 'The same sale is sent again with its own key');
+    assert.deepEqual(confirmations, [21]);
+    assert.equal(saved.size, 0);
   });
 }
 

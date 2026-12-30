@@ -76,6 +76,17 @@ export function standardMinutesFor(amount: number): number {
   return Math.round((amount * 60) / 10000);
 }
 
+/**
+ * The shortest sale of playtime. The server refuses less with the same message (TimePurchaseService).
+ * The money is checked too, not only the minutes: 2.417đ to 2.499đ also round to 15 minutes.
+ */
+export const MIN_SALE_MINUTES = 15;
+const MIN_SALE_AMOUNT = (MIN_SALE_MINUTES * 10000) / 60;
+export const MIN_SALE_LIMITS: AmountLimits = {
+  min: MIN_SALE_AMOUNT,
+  minMessage: `Mua giờ tối thiểu là ${MIN_SALE_MINUTES} phút (${formatWholeNumber(MIN_SALE_AMOUNT)}đ).`,
+};
+
 interface AmountLimits {
   min: number;
   emptyMessage?: string;
