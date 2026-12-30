@@ -539,6 +539,11 @@ public class OrderService {
      */
     @Transactional
     public OrderResponse createDirectOrder(CreateDirectOrderRequest request) {
+        // This order is confirmed and credited at once, before anyone could see a transfer arrive.
+        if (request.getPaymentMethod() == PaymentMethod.QR) {
+            throw new DomainException(HttpStatus.BAD_REQUEST, ErrorCode.VALIDATION_ERROR,
+                    "Đơn trực tiếp chỉ nhận tiền mặt. Khách chuyển khoản thì tạo đơn QR và chờ xác nhận tiền về.");
+        }
         if (request.getSessionId() == null) {
             throw new IllegalArgumentException("Vui lòng cung cấp ID phiên chơi của khách!");
         }

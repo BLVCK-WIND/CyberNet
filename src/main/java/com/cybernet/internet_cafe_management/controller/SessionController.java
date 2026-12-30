@@ -7,10 +7,12 @@ import com.cybernet.internet_cafe_management.dto.response.PageResponse;
 import com.cybernet.internet_cafe_management.dto.response.SessionCheckResponse;
 import com.cybernet.internet_cafe_management.dto.response.SessionResponse;
 import com.cybernet.internet_cafe_management.entity.Session.Status;
+import com.cybernet.internet_cafe_management.exception.ResourceNotFoundException;
 import com.cybernet.internet_cafe_management.service.SessionService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.web.PageableDefault;
@@ -27,9 +29,12 @@ import java.util.List;
 public class SessionController {
 
     private final SessionService sessionService;
+    private final boolean machineLoginEnabled;
 
-    public SessionController(SessionService sessionService) {
+    public SessionController(SessionService sessionService,
+                             @Value("${app.machine-login.enabled:false}") boolean machineLoginEnabled) {
         this.sessionService = sessionService;
+        this.machineLoginEnabled = machineLoginEnabled;
     }
 
     /**
@@ -47,10 +52,16 @@ public class SessionController {
     /**
      * 1b. Khách hàng đăng nhập máy trạm mở phiên chơi (POST /api/sessions/login - UC-2)
      * Public endpoint: Khách tự đăng nhập tại máy trạm, SecurityConfig permitAll.
+     * Mặc định TẮT (app.machine-login.enabled=false) cho đến khi có phần mềm máy trạm.
      */
-    @Operation(summary = "Khách đăng nhập máy trạm (UC-2)", description = "Khách hàng tự đăng nhập bằng SĐT và mật khẩu tại máy trạm (Client PC). Endpoint Public.")
+    @Operation(summary = "Khách đăng nhập máy trạm (UC-2)", description = "Khách hàng tự đăng nhập bằng SĐT và mật khẩu tại máy trạm (Client PC). Endpoint Public. Mặc định tắt và trả 404; bật bằng MACHINE_LOGIN_ENABLED=true.")
     @PostMapping("/login")
     public ResponseEntity<SessionResponse> loginAndStartSession(@Valid @RequestBody ComputerLoginRequest request) {
+        // Answered here, before any account is read: the same 404 for every phone and password. Without this
+        // mapping the path would match GET /{id} (405), and without permitAll it would ask for a token (401).
+        if (!machineLoginEnabled) {
+            throw new ResourceNotFoundException("Đăng nhập tại máy trạm đang tắt.");
+        }
         SessionResponse response = sessionService.loginAndStartSession(request);
         return new ResponseEntity<>(response, HttpStatus.CREATED);
     }

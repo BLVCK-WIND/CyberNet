@@ -89,10 +89,12 @@ jobs:
           export SPRING_DATASOURCE_URL="$CYBERNET_TEST_DB_URL"
           export SPRING_DATASOURCE_USERNAME="$CYBERNET_TEST_DB_USER"
           export SPRING_DATASOURCE_PASSWORD="$CYBERNET_TEST_DB_PASSWORD"
+          # Machine login is off by default; the customer login scenario needs it.
           java -jar target/internet-cafe-management-0.0.1-SNAPSHOT.jar \
             --server.address=127.0.0.1 --server.port=18080 \
             --spring.jpa.hibernate.ddl-auto=validate --spring.flyway.baseline-on-migrate=false \
-            --spring.jpa.show-sql=false --rate-limiting.enabled=false > target/e2e-backend.log 2>&1 &
+            --spring.jpa.show-sql=false --rate-limiting.enabled=false \
+            --app.machine-login.enabled=true > target/e2e-backend.log 2>&1 &
           backend_pid=$!
           trap 'kill "$backend_pid" 2>/dev/null || true' EXIT
           base_url=http://127.0.0.1:18080

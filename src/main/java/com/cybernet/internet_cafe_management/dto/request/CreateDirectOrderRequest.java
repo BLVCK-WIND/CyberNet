@@ -19,7 +19,7 @@ public class CreateDirectOrderRequest {
     // ID nhân viên tạo và thu tiền đơn hàng (được server tự gán từ JWT)
     private Long staffId;
 
-    // Hình thức thanh toán (CASH hoặc QR, mặc định CASH)
+    // Chỉ nhận CASH (mặc định, kể cả khi không gửi). QR bị từ chối: đơn này được xác nhận ngay, chưa ai thấy tiền về.
     private PaymentMethod paymentMethod = PaymentMethod.CASH;
 
     // Danh sách các món gọi trực tiếp

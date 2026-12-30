@@ -39,7 +39,7 @@ public class TimePurchaseController {
      * 1. Tạo yêu cầu mua giờ chơi mới (POST /api/time-purchases)
      * Trả về HTTP 201 CREATED kèm thông tin giao dịch PENDING.
      */
-    @Operation(summary = "Tạo yêu cầu nạp giờ", description = "Tạo giao dịch nạp giờ chơi cho tài khoản khách hàng. Trạng thái khởi tạo PENDING_PAYMENT.")
+    @Operation(summary = "Tạo yêu cầu nạp giờ", description = "Tạo giao dịch nạp giờ chơi cho tài khoản khách hàng, tối thiểu 15 phút (2.500đ), số phút phải khớp số tiền (10.000đ = 60 phút). Trạng thái khởi tạo PENDING_PAYMENT.")
     @PostMapping
     @PreAuthorize("hasAnyRole('ADMIN', 'STAFF')")
     public ResponseEntity<TimePurchaseResponse> createTimePurchase(
