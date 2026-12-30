@@ -31,7 +31,7 @@ import { orderApi } from '@/api/orderApi';
 import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/utils/apiError';
 import {
-  isUsableNumber, minutesError, vndAmountError, VND_FORMAT_MESSAGE, type FieldNumber,
+  isUsableNumber, minutesError, standardMinutesFor, vndAmountError, VND_FORMAT_MESSAGE, type FieldNumber,
 } from '@/utils/vndAmount';
 import { VndAmountInput, WholeNumberInput } from '@/components/common/VndAmountInput';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -136,14 +136,13 @@ export const SellTimePage: React.FC = () => {
   const handleSelectPreset = (amt: number) => {
     setIsCustomAmount(false);
     setSelectedAmount(amt);
-    const calculatedMinutes = Math.round((amt / basePricePerHour) * 60);
-    setSelectedMinutes(calculatedMinutes);
+    setSelectedMinutes(standardMinutesFor(amt));
   };
 
   // Thay đổi số tiền tùy ý. Số phút chỉ đổi theo khi số tiền đọc được; ô trống hoặc sai thì giữ nguyên.
   const handleCustomAmountChange = (value: FieldNumber) => {
     setSelectedAmount(value);
-    if (isUsableNumber(value)) setSelectedMinutes(Math.round((value / basePricePerHour) * 60));
+    if (isUsableNumber(value)) setSelectedMinutes(standardMinutesFor(value));
   };
 
   // Thay đổi số phút tùy ý
@@ -429,7 +428,7 @@ export const SellTimePage: React.FC = () => {
                         {preset.label}
                       </span>
                       <span className="block text-[11px] font-mono text-mist mt-0.5">
-                        = {formatMinutes(Math.round((preset.amount / basePricePerHour) * 60))}
+                        = {formatMinutes(standardMinutesFor(preset.amount))}
                       </span>
                     </button>
                   );

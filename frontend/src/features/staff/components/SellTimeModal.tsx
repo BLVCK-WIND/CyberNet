@@ -19,8 +19,8 @@ import dayjs from 'dayjs';
 import { useAuthStore } from '@/store/authStore';
 import { getApiErrorMessage } from '@/utils/apiError';
 import {
-  isUsableNumber, isWholeVnd, minutesError, vndAmountError, VND_FORMAT_MESSAGE, WHOLE_VND_MESSAGE,
-  type FieldNumber,
+  isUsableNumber, isWholeVnd, minutesError, standardMinutesFor, vndAmountError, VND_FORMAT_MESSAGE,
+  WHOLE_VND_MESSAGE, type FieldNumber,
 } from '@/utils/vndAmount';
 import { VndAmountInput, WholeNumberInput } from '@/components/common/VndAmountInput';
 import { GlassCard } from '@/components/ui/GlassCard';
@@ -111,14 +111,13 @@ export const SellTimeModal: React.FC<SellTimeModalProps> = ({
   const handleSelectAmount = (amt: number) => {
     setIsCustomAmount(false);
     setSelectedAmount(amt);
-    const mins = Math.round((amt / BASE_TARIFF) * 60);
-    setSelectedMinutes(mins);
+    setSelectedMinutes(standardMinutesFor(amt));
   };
 
   // Thay đổi số tiền tùy chỉnh. Số phút chỉ đổi theo khi số tiền đọc được; ô trống hoặc sai thì giữ nguyên.
   const handleCustomAmountChange = (value: FieldNumber) => {
     setSelectedAmount(value);
-    if (isUsableNumber(value)) setSelectedMinutes(Math.round((value / BASE_TARIFF) * 60));
+    if (isUsableNumber(value)) setSelectedMinutes(standardMinutesFor(value));
   };
 
   // Thay đổi số phút tùy chỉnh

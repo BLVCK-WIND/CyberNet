@@ -78,13 +78,7 @@ export const ComputerDetailDrawer: React.FC<ComputerDetailDrawerProps> = ({
   const handleToggleMaintenance = async (targetStatus: ComputerStatus) => {
     setUpdatingStatus(true);
     try {
-      await computerApi.updateComputer(computer.id, {
-        code: computer.code,
-        pricePerHour: computer.pricePerHour,
-        status: targetStatus,
-        ipAddress: computer.ipAddress,
-        zone: computer.zone,
-      });
+      await computerApi.updateComputerStatus(computer.id, targetStatus);
 
       message.success(
         targetStatus === 'MAINTENANCE'
